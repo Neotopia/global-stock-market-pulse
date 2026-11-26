@@ -1,0 +1,39 @@
+# Spike F2: prove MetricFlow runs on Neon. Deleted once the spike is done.
+version: 2
+
+models:
+  - name: metricflow_time_spine
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        granularity: day
+
+semantic_models:
+  - name: spike_daily_returns
+    description: "Spike F2 semantic model on the daily_returns mart."
+    model: ref('daily_returns')
+    primary_entity: ticker_day
+    defaults:
+      agg_time_dimension: trade_date
+    entities:
+      - name: ticker
+        type: foreign
+        expr: ticker
+    dimensions:
+      - name: trade_date
+        type: time
+        expr: date
+        type_params:
+          time_granularity: day
+    measures:
+      - name: avg_daily_return_pct
+        agg: average
+        expr: daily_return_pct
+
+metrics:
+  - name: spike_avg_daily_return_pct
+    label: "Average daily return (%)"
+    type: simple
+    type_params:
+      measure: avg_daily_return_pct
