@@ -19,20 +19,47 @@ the provider's page at the next review.
 | Source / tool | Licence or terms found | Confidence | Stored where | May be public |
 |---|---|---|---|---|
 | **yfinance** (library) | Apache 2.0; README states Yahoo's API is for personal use only and that data rights follow Yahoo's terms | Primary (project README) | — | Code: yes |
-| **Yahoo Finance** (data) | Yahoo terms restrict redistribution; personal use | Secondary | Neon | Derived metrics only |
-| **GLEIF** | LEI data under CC0 1.0, free access, API and daily ISIN → LEI CSV | Primary | Neon (+ `data/` cache) | Yes |
-| **iShares / BlackRock holdings file** | Data may not be reproduced or redisseminated without prior written permission | Primary (fund pages) | Neon (+ `data/` cache) | No raw file; derived metrics only |
-| **SSGA / SPDR holdings files** | Copyright protected; European terms prohibit reproduction or distribution without permission; US terms not found | Primary (regional pages) | Neon and `seeds/tickers.csv` (in git) | **Open decision** (section 4) |
-| **Finviz** (via `finvizfinance`) | Terms reportedly prohibit automated scraping (terms page not read) | Secondary | Neon (`ticker_news_raw`) | No; **open decision** (section 4) |
+| **Yahoo Finance** (data) | Yahoo ToS (read 2026-11-26, legal.yahoo.com/us/en/yahoo/terms/otos): no automated collection without prior permission; no reproduction, distribution or public display of content, data included, without written permission. Developer API terms: Yahoo owns API output, no sharing or income from it. Personal storage not expressly allowed | Primary (partial read) | Neon | Derived metrics only |
+| **GLEIF** | LEI data under CC0 1.0 (LEI Data Terms of Use, read 2026-11-26); ISIN → LEI page states no separate licence and links to those terms; conditions: no endorsement implied, no GLEIF logo, no circumventing access restrictions | Primary | Neon (+ `data/` cache) | Yes |
+| **iShares / BlackRock holdings file** | Data may not be reproduced or redisseminated without prior written permission. Site terms page not found on 2026-11-26 (ishares.com/uk/individual/en/terms-and-conditions: 404); automated download not assessed | Primary (fund pages, earlier) | Neon (+ `data/` cache) | No raw file; derived metrics only |
+| **SSGA / SPDR holdings files** | Copyright protected; European terms prohibit reproduction or distribution without permission; US terms of use (read 2026-11-26, ssga.com/us/en/individual/terms-of-use): content may not be reproduced, copied or transmitted without State Street's written consent | Primary | Neon and `seeds/tickers.csv` (in git) | **Open decision** (section 4) |
+| **Finviz** (via `finvizfinance`) | Terms reportedly prohibit automated scraping; both terms URLs returned 404 on 2026-11-26, author must read | Secondary | Neon (`ticker_news_raw`) | No; **open decision** (section 4) |
 | **Wikipedia** (S&P 500 fallback) | CC BY-SA, attribution required | Primary (general) | Neon | Yes, with attribution |
-| **Stooq** | Described as free for non-commercial use; API key now reported for scripted downloads; low daily quota; data may fall under exchange terms | Secondary | Neon (cross-check only) | No; derived checks only |
-| **ECB Data Portal** (€STR) | Reuse of ECB statistics allowed with source quoted (to confirm, gate G8) | Secondary | Neon | Derived metrics, source quoted |
+| **Stooq** | Described as free for non-commercial use; API key now reported for scripted downloads; low daily quota; data may fall under exchange terms. stooq.com/terms.html returned an empty body to automated reading on 2026-11-26, author must read | Secondary | Neon (cross-check only) | No; derived checks only |
+| **ECB Data Portal** (€STR) | ECB statistics usage policy (read 2026-11-26): free access and reuse, source credited, statistics not altered; third-party or confidential data excluded. Data Portal terms page returned 503 | Primary (partial read) | Neon | Derived metrics, source quoted |
 | **FinanceDatabase** | MIT licence | Primary (package metadata) | Neon (+ `data/` cache) | Yes, keeping the licence notice |
-| **dlt** | Open source (licence to confirm in S2) | To check | — | Code: yes |
+| **dlt** | Apache 2.0 (LICENSE.txt in dlt-hub/dlt, read 2026-11-26) | Primary | — | Code: yes |
 | **MetricFlow** | Apache 2.0 from version 0.209.0 (October 2025); earlier versions BSL or AGPL | Primary (dbt Labs) | — | Code: yes; pin ≥ 0.209.0 |
 | **Claude (subscription)** via Claude Desktop / Claude Code and the MCP server | Consumer subscription terms; no paid API used (decision of 2026-11-26) | To check | KID facts in `seeds/etf_pea.csv` | Extracted facts: yes |
+| **MCP Python SDK** | MIT (LICENSE in modelcontextprotocol/python-sdk, read 2026-11-26) | Primary | — | Code: yes, keeping the notice |
 | **Neon** | Free tier, provider terms | — | Hosts all data | No (private database) |
 | **Alpha Vantage, EODHD, OpenBB** | Post-MVP | Not checked | — | — |
+
+### 1.1 Compliance gate G1–G8 (lot L0d)
+
+Prepared 2026-11-26 by web reading only (no data file downloaded).
+Status of every item: **Proposed — awaiting author**. Nothing is cleared
+until the author says yes.
+
+| Item | Page read | Summary | Proposed verdict | Blocks | Fallback |
+|---|---|---|---|---|---|
+| G1 Yahoo Finance | legal.yahoo.com/us/en/yahoo/terms/otos/index.html; …/product-atos/apiforydn/index.html | Automated collection needs prior permission; reproduction and public display of data need written permission; personal storage not expressly allowed. Only the first third of the ToS was read verbatim | Unclear (no for any public raw output) | S2, S3, S7 | Keep derived metrics only in public; author decides whether personal use is acceptable; Alpha Vantage / EODHD free tiers |
+| G2 iShares holdings file | Site terms URL returned 404 | Fund pages (earlier read) forbid reproduction without permission; automated download not assessed | Unclear | S4 | Manually downloaded file, kept in `data/` |
+| G3 Stooq | stooq.com/terms.html returned an empty body | Not read | Unclear — author must read | S6b | Alpha Vantage |
+| G4 Finviz | Both terms URLs returned 404 | Not read; third-party reports say scraping is prohibited | Unclear (likely no) — author must read | Any new Finviz use; existing calls if no | Volatility computed from yfinance prices; drop news |
+| G5 SSGA US | ssga.com/us/en/individual/terms-of-use | Content may not be reproduced or transmitted without written consent | No (for the public seed) | `seeds/tickers.csv` in git | Move the seed to Neon only |
+| G6 dlt, MCP Python SDK | GitHub LICENSE files | dlt Apache 2.0; MCP Python SDK MIT | Yes | S2, L6a | — |
+| G7 GLEIF ISIN → LEI | gleif.org ISIN → LEI page; LEI Data Terms of Use | CC0, no attribution required; no endorsement, no logo, no circumventing access restrictions | Yes (CC0 wording seen only in a summary: confirm) | S5b | ISIN prefix country with a quality message |
+| G8 ECB €STR | ECB statistics usage policy page | Free reuse with source credited and figures unaltered; Data Portal terms page returned 503 | Yes (source "ECB statistics" quoted) | S15 | 0 % risk-free rate with a quality message |
+
+**Author must read** (automated reading failed or was partial):
+
+- https://stooq.com/terms.html (G3)
+- https://finviz.com/help/terms-conditions.ashx or the terms link in the finviz.com footer (G4)
+- iShares UK/EU site terms, from the footer of www.ishares.com (G2)
+- https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html, full text (G1)
+- https://data.ecb.europa.eu/help/terms-use (G8, optional)
+- https://www.gleif.org/en/meta/lei-data-terms-of-use, CC0 clause (G7)
 
 ---
 
