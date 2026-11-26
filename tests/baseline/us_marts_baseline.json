@@ -1,0 +1,167 @@
+{
+  "cutoff": "2026-10-31",
+  "generated_on": "2026-11-26",
+  "marts": {
+    "backtest_summary": {
+      "checksum": "1132640942236964779",
+      "columns": [
+        "hold_days",
+        "trade_count",
+        "win_rate_pct",
+        "avg_return_pct",
+        "median_return_pct",
+        "best_return_pct",
+        "worst_return_pct",
+        "avg_alpha_pct"
+      ],
+      "mode": "full",
+      "row_count": 3
+    },
+    "daily_returns": {
+      "checksum": "8313123270196393502127",
+      "columns": [
+        "date",
+        "ticker",
+        "close",
+        "prev_close",
+        "daily_return_pct"
+      ],
+      "date_column": "date",
+      "mode": "cutoff",
+      "row_count": 14484
+    },
+    "index_monthly_close": {
+      "checksum": "60468808625035476128",
+      "columns": [
+        "ticker",
+        "name",
+        "market",
+        "month",
+        "close_date",
+        "close",
+        "close_prev_month",
+        "return_mom_pct"
+      ],
+      "date_column": "month",
+      "mode": "cutoff",
+      "monthly": true,
+      "row_count": 115
+    },
+    "index_performance": {
+      "columns": [
+        "ticker",
+        "name",
+        "market",
+        "latest_date",
+        "close",
+        "return_1d_pct",
+        "return_ytd_pct",
+        "return_2y_pct"
+      ],
+      "mode": "count",
+      "reason": "latest close and YTD anchor depend on CURRENT_DATE",
+      "row_count": 5
+    },
+    "sector_top_movers": {
+      "columns": [
+        "ticker",
+        "name",
+        "sector",
+        "etf",
+        "weekly_range",
+        "low_price",
+        "high_price",
+        "trading_days",
+        "rank_in_sector"
+      ],
+      "mode": "count",
+      "reason": "rolling 7-day window on CURRENT_DATE",
+      "row_count": 15
+    },
+    "top_movers": {
+      "columns": [
+        "ticker",
+        "weekly_range",
+        "low_price",
+        "high_price",
+        "trading_days"
+      ],
+      "mode": "count",
+      "reason": "rolling 7-day window on CURRENT_DATE",
+      "row_count": 5
+    },
+    "whale_signals": {
+      "columns": [
+        "ticker",
+        "name",
+        "sector",
+        "date",
+        "close",
+        "volume",
+        "avg_volume_20d",
+        "volume_ratio",
+        "clv",
+        "pressure_hint"
+      ],
+      "missing_from_reference": 0,
+      "mode": "subset",
+      "reason": "rolling 7-day window on CURRENT_DATE; every row must exist in whale_signals_history",
+      "reference": "whale_signals_history"
+    },
+    "whale_signals_history": {
+      "checksum": "95181543410705783057",
+      "columns": [
+        "ticker",
+        "name",
+        "sector",
+        "date",
+        "close",
+        "volume",
+        "avg_volume_20d",
+        "volume_ratio",
+        "clv",
+        "pressure_hint"
+      ],
+      "date_column": "date",
+      "mode": "cutoff",
+      "row_count": 168
+    }
+  },
+  "schema": "public",
+  "sources": {
+    "backtest_whale_signals": {
+      "checksum": "283352334107969514900",
+      "columns": [
+        "ticker",
+        "sector",
+        "signal_date",
+        "entry_date",
+        "entry_price",
+        "exit_date",
+        "exit_price",
+        "hold_days",
+        "return_pct",
+        "bench_return_pct",
+        "alpha_pct",
+        "profitable"
+      ],
+      "mode": "full",
+      "row_count": 521
+    },
+    "stock_prices_raw": {
+      "checksum": "8742146199009546747840",
+      "columns": [
+        "Date",
+        "Ticker",
+        "Close",
+        "High",
+        "Low",
+        "Open",
+        "Volume"
+      ],
+      "date_column": "Date",
+      "mode": "cutoff",
+      "row_count": 15120
+    }
+  }
+}
