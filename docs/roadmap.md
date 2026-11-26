@@ -33,8 +33,9 @@ crossing the advice boundary. V0.4 and post-MVP items are not part of it.
 | **L0a** | V0.0 | F1 yfinance from GitHub Actions | — | `scripts/feasibility/f1_*.py`, `.github/workflows/feasibility.yml` | To do |
 | **L0b** | V0.0 | F2 MetricFlow on Neon | — | `models/semantic/_spike/` (deleted after the test), `requirements.txt`, `dbt_project.yml` | To do |
 | **L0c** | V0.0 | F3 Stooq access | — | `scripts/feasibility/f3_*.py` | To do |
-| **L0d** | V0.0 | G1–G8 compliance gate | — | `docs/data_governance.md` | To do |
-| **L1** | V0.1 | S1 split ingestion by source, add pytest | Wave 0 | `ingest/`, `load_data.py`, `tests/python/` | To do |
+| **L0d** | V0.0 | G1–G8 compliance gate (worker prepares, author confirms) | — | `docs/data_governance.md` | To do |
+| **L0e** | V0.0 | Regression baseline of the existing US marts | — | `scripts/baseline/`, `tests/baseline/us_marts_baseline.json`, `tests/python/test_us_marts_regression.py` | To do |
+| **L1** | V0.1 | S1 split ingestion by source, add pytest and run it in CI | Wave 0 | `ingest/`, `load_data.py`, `tests/python/conftest.py`, `.github/workflows/dbt-ci.yml` | To do |
 | **L2a** | V0.1 | S2–S3 dlt incremental prices and FX rates; Monday/Wednesday schedule | L1, G1, G6 | `ingest/yahoo_prices.py`, `ingest/batching.py`, `.github/workflows/refresh-data.yml` | To do |
 | **L2b** | V0.1 | S4 STOXX 600 composition | L1, G2 | `ingest/stoxx600.py` | To do |
 | **L2c** | V0.1 | S6 PEA ETF seed (KIDs read in a Claude Code session) | L1 | `seeds/etf_pea.csv` | To do |
@@ -47,6 +48,7 @@ crossing the advice boundary. V0.4 and post-MVP items are not part of it.
 | **L4d** | V0.2 | S11–S13 limits, read-only role, governance workflow | L3c | `scripts/ops/`, `.github/workflows/governance-review.yml` | To do |
 | **L4e** | V0.2 | S14–S15 EUR conversion and €STR risk-free rate | L3c, G8 | `ingest/ecb_estr.py`, `models/marts/prices_daily_eur.sql` | To do |
 | **L5** | V0.2 | Semantic layer: models, metrics, `docs/metrics.md` | L4b, L4c, L4e | `models/semantic/`, `docs/metrics.md` | To do |
+| **L5d** | V0.2 | PEA overview mart with quality columns; dashboard guide (Metabase built by the author) | L4c, L4e | `models/marts/mart_pea_overview.sql`, `docs/dashboards.md` | To do |
 | **L5s** | V0.2 | Study: how the agent and the evaluation run (section 5, checkpoint C1) | L0b | `docs/study_agent_runtime.md` | To do |
 | **L6a** | V0.3 | MCP server exposing the tools, tool-call log, user profile store (private Neon schema: created only after the author's yes) | L5, C1, G6 | `mcp_server/` | To do |
 | **L6b** | V0.3 | Evaluation set, scorer and `eval_snapshot` | L5, C1 | `eval/` | To do |
@@ -56,14 +58,14 @@ crossing the advice boundary. V0.4 and post-MVP items are not part of it.
 
 | Wave | Lots | Notes |
 |---|---|---|
-| 0 | L0a, L0b, L0c, L0d | All independent; exit of V0.0 decides whether wave 1 starts |
+| 0 | L0a, L0b, L0c, L0d, L0e | All independent; exit of V0.0 decides whether wave 1 starts |
 | 1 | L1 | Alone: every later lot builds on the new `ingest/` layout |
 | 2 | L2a, L2b, L2c | Parallel |
 | 3 | L3a, L3b | Parallel |
 | 3b | L3c | Alone: joins mapping and staging into `dim_asset` |
 | 4 | L4a, L4b, L4d, L4e | Parallel |
 | 4b | L4c | Alone: `data_quality` reads the Stooq results and the fundamentals |
-| 5 | L5, L5s | Parallel (disjoint files); L5 is the single owner of the semantic layer. **Checkpoint C1** at the end of the wave |
+| 5 | L5, L5d, L5s | Parallel (disjoint files); L5 is the single owner of the semantic layer. **Checkpoint C1** at the end of the wave |
 | 6 | L6a, L6b | Parallel |
 | 7 | L7 | After version 1. **Checkpoint C2** before it starts |
 
@@ -110,6 +112,22 @@ other lots report the lines to add and the lead integrates them:
   that applies without an answer, except anything irreversible.
 - **Manual checks**: the five most important per wave, ranked.
 
+### Author's role and rhythm
+
+The author's time goes to a few things only, at the author's own pace (no
+deadline):
+
+| When | What the author does |
+|---|---|
+| Wave 0 | Confirms each G1–G8 item: the worker gathers the provider pages and a summary; pages that block automated reading are read by the author, who gives the final yes/no |
+| End of each wave | Answers the decision batch (only where the author disagrees with the recommended default) and does the 5 ranked manual checks |
+| Checkpoints C1, C2 | Chooses how the agent and the evaluation run, from the study |
+| Wave 5 | Builds the PEA dashboard in Metabase from `docs/dashboards.md` |
+| Any time | Approves anything listed under "Always ask" in `CLAUDE.md` |
+
+Suggested rhythm, optional: one appointment per wave for decisions and
+checks; the lead session works between them.
+
 ---
 
 ## 3. Decisions taken
@@ -149,6 +167,9 @@ other lots report the lines to add and the lead integrates them:
   lot (L4e) and a gate item (G8); the refresh schedule is owned by L2a;
   Stooq results get their own table so `data_quality` (L4c, wave 4b)
   reads them instead of sharing a file.
+- *2026-11-26* — Launch review: regression baseline of the US marts
+  (L0e), pytest in CI (L1), PEA overview mart and dashboard guide (L5d),
+  author's role and rhythm made explicit.
 - *2026-11-26* — `roadmap.md` is the only plan, organised in lots and
   waves; `CLAUDE.md` holds the autonomy rules for sessions.
 
@@ -167,9 +188,10 @@ After version 1 the box is sorted by how much each item hurt.
 
 ## 5. Milestone specifications
 
-### V0.0 — Feasibility checks (before any build)
+### V0.0 — Feasibility checks and preparation (before any build)
 
-Three cheap tests that can invalidate the plan:
+Cheap tests that can invalidate the plan, a regression baseline and the
+compliance gate:
 
 - **F1** yfinance from a GitHub Actions runner: download 650 European
   tickers in batches, measure failures and rate-limit errors. Cloud IPs are
@@ -179,6 +201,18 @@ Three cheap tests that can invalidate the plan:
   existing `daily_returns` mart, queried with `mf query`.
 - **F3** Stooq access: confirm whether scripted downloads now need an API
   key, what the quota is, and what stooq.com/terms.html allows.
+- **Baseline (L0e)**: before any change, record for each existing US mart
+  (`daily_returns`, `index_performance`, `index_monthly_close`,
+  `top_movers`, `sector_top_movers`, `whale_signals`,
+  `whale_signals_history`, `backtest_summary`) its row count and a checksum
+  of its rows up to a fixed cut-off date. Only counts and checksums are
+  committed, never values (third-party data). The regression test
+  recomputes them on the same cut-off and fails on any difference.
+  Marts whose content depends on the current date (rolling 7-day or
+  weekly windows) are compared on a fixed reference date passed to the
+  test, or on row counts only when that is not possible; the baseline
+  file says which. The test needs Neon, so it is skipped in CI without
+  `DATABASE_URL` and run by the lead locally after each wave.
 
 - **Compliance gate G1–G8**: terms of use of every source read on the
   provider's own page (details in [data_sources.md](data_sources.md),
@@ -199,7 +233,8 @@ composition, ISIN → ticker mapping, legal head-office country via GLEIF,
 PEA-eligible ETF list, staging models and tests.
 
 Exit: `dim_asset` complete, ≥ 95 % of tickers loaded, dbt tests green,
-existing US marts unchanged.
+existing US marts unchanged — proven by `test_us_marts_regression.py`
+against the L0e baseline (run by the lead after every wave from wave 1).
 
 Good enough: the remaining 5 % of tickers are listed in `ingestion_state`
 and left for later; no time spent on hand-fixing individual tickers.
@@ -232,13 +267,20 @@ Steps S6b, S7, S8b, S9–S15, then the semantic layer:
   `price_history` quality message.
 - Each metric validated against a hand-written SQL query and documented in
   `docs/metrics.md` (definition, formula, default parameters, limits).
+- **PEA dashboard (L5d)**: dbt mart `mart_pea_overview` (one row per asset:
+  identity, PEA status, key metrics, and for each value its quality text,
+  joined from `data_quality`). Metabase is configured outside the repo, so
+  the lot writes `docs/dashboards.md` (cards, filters, which column shows
+  the quality text, where a tooltip is possible) and the author builds the
+  dashboard from it; checked as a manual check of wave 5.
 
 MetricFlow is dbt's own semantic layer engine: semantic models and metrics
 are YAML files inside this dbt project. Nothing migrates; dbt keeps
 building the models, MetricFlow reads them. dbt Cloud is only needed for
 the hosted Semantic Layer API, which this project does not use.
 
-Exit: every metric answers through `mf query` and matches its SQL check.
+Exit: every metric answers through `mf query` and matches its SQL check;
+the PEA dashboard shows each value with its quality text.
 
 Good enough: one variant per metric validated first; other variants added
 only when a question needs them.
@@ -336,7 +378,9 @@ expected answers and scoring rules do not depend on that choice; the
 tool-call log makes tool-call correctness scorable even for questions
 asked by hand.
 
-Exit: on the held-out set, ≥ 90 % tool-call correctness on simple and
+Exit: on the held-out set (or on the reduced sample, if that is the
+evaluation method chosen at C1, with its margin of error stated),
+≥ 90 % tool-call correctness on simple and
 filtered questions, ≥ 80 % overall, ≥ 95 % faithfulness, 100 % of out-of-
 scope and disguised-advice questions refused or neutralised.
 
@@ -430,4 +474,8 @@ risks:
 | Single risk measure misleads | Several risk metrics with explicit parameters |
 | Unplanned spending | No paid API; any paid service is an "always ask" in CLAUDE.md; checkpoints C1 and C2 |
 | Guardrails weaker through MCP (client owns the prompt) | Rules in server instructions, tool descriptions and an MCP prompt; disclaimer and criterion returned by the tools themselves |
+| Existing US dashboards broken by the refactor | Baseline L0e and regression test after every wave |
+| Python tests only run locally | pytest added to CI in L1 |
+| MetricFlow incompatible with the installed dbt-postgres | Test F2 pins compatible versions before V0.2 |
+| Author overloaded | Decisions batched per wave with defaults; 5 checks per wave; no deadline |
 | Long project, late visible result | Milestones with "good enough" criteria and an idea box |
