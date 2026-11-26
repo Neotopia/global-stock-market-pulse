@@ -16,7 +16,7 @@ written here the same turn, never in a second planning document.
   [data_sources.md](data_sources.md) (sources, weaknesses, data quality,
   step specifications F/G/S) and [data_governance.md](data_governance.md)
   (terms of use, data protection, quarterly review).
-- State checked against `main` on 2026-11-26: no lot started; planning
+- State checked against `main` on 2026-11-26: wave 0 started (five worker sessions); planning
   docs, raw-data guard hook and `.gitignore` hardening committed.
 
 **Version 1 done when**: V0.3 exits on its evaluation — the
@@ -30,11 +30,11 @@ crossing the advice boundary. V0.4 and post-MVP items are not part of it.
 
 | Lot | Milestone | Content (spec) | Depends on | Owns (files) | State |
 |---|---|---|---|---|---|
-| **L0a** | V0.0 | F1 yfinance from GitHub Actions | — | `scripts/feasibility/f1_*.py`, `.github/workflows/feasibility.yml` | To do |
-| **L0b** | V0.0 | F2 MetricFlow on Neon | — | `models/semantic/_spike/` (deleted after the test), `requirements.txt`, `dbt_project.yml` | To do |
-| **L0c** | V0.0 | F3 Stooq access | — | `scripts/feasibility/f3_*.py` | To do |
-| **L0d** | V0.0 | G1–G8 compliance gate (worker prepares, author confirms) | — | `docs/data_governance.md` | To do |
-| **L0e** | V0.0 | Regression baseline of the existing US marts | — | `scripts/baseline/`, `tests/baseline/us_marts_baseline.json`, `tests/python/test_us_marts_regression.py` | To do |
+| **L0a** | V0.0 | F1 yfinance from GitHub Actions | — | `scripts/feasibility/f1_*.py`, `.github/workflows/feasibility.yml` | In progress (prepare only: G1 pending, run needs a push) |
+| **L0b** | V0.0 | F2 MetricFlow on Neon | — | `models/semantic/_spike/` (deleted after the test), `requirements.txt`, `dbt_project.yml` | In progress |
+| **L0c** | V0.0 | F3 Stooq access | — | `scripts/feasibility/f3_*.py` | In progress (prepare only: G3 pending) |
+| **L0d** | V0.0 | G1–G8 compliance gate (worker prepares, author confirms) | — | `docs/data_governance.md` | In progress (author confirms) |
+| **L0e** | V0.0 | Regression baseline of the existing US marts | — | `scripts/baseline/`, `tests/baseline/us_marts_baseline.json`, `tests/python/test_us_marts_regression.py` | In progress |
 | **L1** | V0.1 | S1 split ingestion by source, add pytest and run it in CI | Wave 0 | `ingest/`, `load_data.py`, `tests/python/conftest.py`, `.github/workflows/dbt-ci.yml` | To do |
 | **L2a** | V0.1 | S2–S3 dlt incremental prices and FX rates; Monday/Wednesday schedule | L1, G1, G6 | `ingest/yahoo_prices.py`, `ingest/batching.py`, `.github/workflows/refresh-data.yml` | To do |
 | **L2b** | V0.1 | S4 STOXX 600 composition | L1, G2 | `ingest/stoxx600.py` | To do |
@@ -170,6 +170,7 @@ checks; the lead session works between them.
 - *2026-11-26* — Launch review: regression baseline of the US marts
   (L0e), pytest in CI (L1), PEA overview mart and dashboard guide (L5d),
   author's role and rhythm made explicit.
+- *2026-11-26* — Wave 0 launch: L0a and L0c only prepare their scripts with mocked tests; real calls wait for G1 / G3 and, for F1, the author's approval to push. L0b is the single writer of `requirements.txt` and `dbt_project.yml` this wave; L0d of `docs/data_governance.md`.
 - *2026-11-26* — `roadmap.md` is the only plan, organised in lots and
   waves; `CLAUDE.md` holds the autonomy rules for sessions.
 
