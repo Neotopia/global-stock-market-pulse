@@ -1,20 +1,157 @@
-# Roadmap — PEA universe, semantic layer and analysis agent
+# Global Stock Market Pulse — plan
 
-Goal: evolve the project from a US-centred market pulse into a long-term
-analysis tool for PEA-eligible stocks and ETFs, queryable in natural
-language through a semantic layer. The tool ranks and compares assets on
-explicit criteria; it does not make buy recommendations.
+The only plan of the project. Lots, their state, their dependencies and
+every decision taken live here; a decision taken in conversation is
+written here the same turn, never in a second planning document.
 
-Stack kept: yfinance → Python ingestion → Neon (Postgres) → dbt (+ MetricFlow)
-→ GitHub Actions → Metabase.
+- Goal: evolve the project from a US-centred market pulse into a
+  long-term analysis tool for PEA-eligible stocks and ETFs, queryable in
+  natural language through a semantic layer. The tool ranks and compares
+  assets on explicit criteria; it never makes buy recommendations.
+- Stack kept: yfinance → Python ingestion → Neon (Postgres) → dbt
+  (+ MetricFlow) → GitHub Actions → Metabase. The agent is an MCP server
+  used from Claude Desktop or Claude Code on the author's subscription;
+  **no paid Claude API** (decision of 2026-11-26).
+- Companion documents, specifications only (no state tracked there):
+  [data_sources.md](data_sources.md) (sources, weaknesses, data quality,
+  step specifications F/G/S) and [data_governance.md](data_governance.md)
+  (terms of use, data protection, quarterly review).
+- State checked against `main` on 2026-11-26: no lot started; planning
+  docs, raw-data guard hook and `.gitignore` hardening committed.
 
-This file holds the milestones and their order. Step details (S0–S10),
-sources, weaknesses and data quality rules live in
-[data_sources.md](data_sources.md); this file does not repeat them.
+**Version 1 done when**: V0.3 exits on its evaluation — the
+PEA universe loads twice a week, every metric answers through MetricFlow
+with its quality message, and the agent answers in both modes without
+crossing the advice boundary. V0.4 and post-MVP items are not part of it.
 
 ---
 
-## Milestones
+## 1. Lots and state
+
+| Lot | Milestone | Content (spec) | Depends on | Owns (files) | State |
+|---|---|---|---|---|---|
+| **L0a** | V0.0 | F1 yfinance from GitHub Actions | — | `scripts/feasibility/f1_*.py`, `.github/workflows/feasibility.yml` | To do |
+| **L0b** | V0.0 | F2 MetricFlow on Neon | — | `models/semantic/` (spike), `requirements.txt` | To do |
+| **L0c** | V0.0 | F3 Stooq access | — | `scripts/feasibility/f3_*.py` | To do |
+| **L0d** | V0.0 | G1–G7 compliance gate | — | `docs/data_governance.md` | To do |
+| **L1** | V0.1 | S1 split ingestion by source, add pytest | Wave 0 | `ingest/`, `load_data.py`, `tests/python/` | To do |
+| **L2a** | V0.1 | S2–S3 dlt incremental prices | L1, G1, G6 | `ingest/yahoo_prices.py`, `ingest/batching.py` | To do |
+| **L2b** | V0.1 | S4 STOXX 600 composition | L1, G2 | `ingest/stoxx600.py` | To do |
+| **L2c** | V0.1 | S6 PEA ETF seed (KIDs read in a Claude Code session) | L1 | `seeds/etf_pea.csv` | To do |
+| **L3a** | V0.1 | S5–S5b ISIN mapping, GLEIF | L2b, G7 | `ingest/mapping.py`, `ingest/gleif.py`, `seeds/ticker_mapping_overrides.csv` | To do |
+| **L3b** | V0.1 | S8a staging models and tests, `dim_asset` | L2a, L2b, L2c | `models/staging/`, `models/marts/dim_asset.sql`, `tests/` | To do |
+| **L4a** | V0.2 | S6b Stooq cross-check | L3b, G3 | `ingest/stooq_check.py` | To do |
+| **L4b** | V0.2 | S7 + S8b fundamentals snapshot and staging | L3b | `ingest/yahoo_fundamentals.py`, `models/staging/stg_fundamentals.sql` | To do |
+| **L4c** | V0.2 | S9–S10 completeness and `data_quality` | L3b | `models/quality/`, `seeds/data_quality_messages.csv`, `seeds/manual_checks.csv` | To do |
+| **L4d** | V0.2 | S11–S13 limits, read-only role, governance workflow | L3b | `scripts/ops/`, `.github/workflows/governance-review.yml` | To do |
+| **L5** | V0.2 | Semantic layer: models, metrics, `docs/metrics.md` | L4b, L4c | `models/semantic/`, `docs/metrics.md` | To do |
+| **L6a** | V0.3 | MCP server exposing the 8 tools | L5 | `mcp_server/` | To do |
+| **L6b** | V0.3 | Evaluation set and `eval_snapshot` (run method decided at wave 6) | L5 | `eval/` | To do |
+| **L7** | V0.4 | Text-to-SQL agent A and comparison | L6a, L6b | `research/`, `docs/research_semantic_layer.md` | To do |
+
+**Waves** (lots in the same wave touch disjoint files and run in parallel):
+
+| Wave | Lots | Notes |
+|---|---|---|
+| 0 | L0a, L0b, L0c, L0d | All independent; exit of V0.0 decides whether wave 1 starts |
+| 1 | L1 | Alone: every later lot builds on the new `ingest/` layout |
+| 2 | L2a, L2b, L2c | Parallel |
+| 3 | L3a, L3b | Parallel |
+| 4 | L4a, L4b, L4c, L4d | Parallel |
+| 5 | L5 | Alone: single owner of the semantic layer |
+| 6 | L6a, L6b | Parallel |
+| 7 | L7 | After version 1 |
+
+**Single sources of truth** — one writer per wave, named in every brief;
+other lots report the lines to add and the lead integrates them:
+`load_data.py` (orchestrator), `requirements.txt`,
+`.github/workflows/refresh-data.yml`, `dbt_project.yml`, `seeds/_seeds.yml`,
+`models/semantic/`, `docs/data_governance.md`, and this plan (lead only).
+
+---
+
+## 2. Running lots in parallel
+
+- One worker session per lot, **each in its own git worktree**. Two
+  sessions in the same checkout can overwrite each other.
+- **Brief = self-contained**: the worker has not seen the conversation
+  that produced it. Each brief names: the lot ID and its row in section 1,
+  the specification in [data_sources.md](data_sources.md) or section 4
+  below, the decisions already taken (quoted from section 3), the files it
+  owns, which single source of truth it may write this wave (or none),
+  the forbidden actions, and what done looks like.
+- **Rules every worker follows**: English everywhere in the repo
+  (code, comments, commits, docs); conventions from the git repo
+  conventions skill; commit only its own files on its own branch; never
+  push; never commit raw third-party data or personal data
+  ([data_governance.md](data_governance.md)); no network call to a source
+  whose gate item (G1–G7) is not cleared.
+- **Tests required**: pure logic (parsing, mapping, eligibility rule,
+  quality status) in Python modules with pytest tests; dbt models with
+  dbt tests. The worker runs `pytest`, `dbt build` on the touched models
+  and `pre-commit run --all-files`, and reports the counts and what it
+  could not verify (e.g. a real Neon run).
+- **Report** ends with: files changed, test counts, lines to add to any
+  single source of truth it does not own, what remains untested.
+- **Lead session**: reads the report and the commit (a report is not
+  proof), merges with `--no-ff`, re-runs pytest, dbt tests and pre-commit
+  on the merged result, updates section 1 and section 3, commits. One
+  global review per wave, not per lot.
+- **Decisions** are batched once per wave, each with a recommended default
+  that applies without an answer, except anything irreversible.
+- **Manual checks**: the five most important per wave, ranked.
+
+---
+
+## 3. Decisions taken
+
+- *2026-11-25* — Universe for the MVP: STOXX Europe 600 + manually listed
+  PEA-eligible ETFs; long-term horizon. Small caps (PEA-PME) and short term
+  are post-MVP.
+- *2026-11-25* — yfinance stays the primary source; Stooq is the only
+  cross-check; Alpha Vantage post-MVP.
+- *2026-11-26* — Incremental loading with dlt; first full load run
+  locally; regular runs twice a week (Monday and Wednesday, 22:30 UTC)
+  plus a manual run before any investment decision. Batches of 50, about
+  60 requests per minute.
+- *2026-11-26* — ISIN and sector from the composition file take priority
+  over yfinance; legal head-office country from GLEIF.
+- *2026-11-26* — Data quality in a separate `data_quality` table; quality
+  shown as a text column or tooltip next to each value.
+- *2026-11-26* — Semantic layer with MetricFlow inside the dbt project
+  (Apache 2.0, version ≥ 0.209.0); no dbt Cloud.
+- *2026-11-26* — Raw third-party files never committed (`data/` ignored,
+  `no-raw-data` hook); terms of use reviewed quarterly; compliance gate
+  G1–G7 blocks the steps that depend on each source.
+- *2026-11-26* — Agent: 8 tools, Guided and Moderate modes, risk measure
+  chosen at request time with a recommendation, risk profile used only to
+  choose what to show, answers in the language of the question, strict
+  advice boundary.
+- *2026-11-26* — Evaluation: two scores, 3–5 runs per question, 20 %
+  held out, frozen snapshot. Research comparison (V0.4) after version 1.
+- *2026-11-26* — Code licence and Medium articles at the end of the
+  project.
+- *2026-11-26* — **No paid Claude API for now.** The agent is an MCP server
+  used from Claude Desktop or Claude Code on the subscription; ETF KIDs are
+  read in a Claude Code session. How to run the evaluation automatically
+  (and V0.4) is decided at wave 6, without adding spending.
+- *2026-11-26* — `roadmap.md` is the only plan, organised in lots and
+  waves; `CLAUDE.md` holds the autonomy rules for sessions.
+
+---
+
+## 4. Idea box
+
+Every new idea, friction or "it would be nice": one dated line here.
+Nothing is built before version 1 unless it loses data or blocks use.
+After version 1 the box is sorted by how much each item hurt.
+
+- *2026-11-26* — Try the Superpowers skills (obra/superpowers) for the
+  development workflow.
+
+---
+
+## 5. Milestone specifications
 
 ### V0.0 — Feasibility checks (before any build)
 
@@ -37,6 +174,9 @@ Three cheap tests that can invalidate the plan:
 Exit: each test passes and each gate item is cleared, or the plan is
 adjusted before V0.1 starts.
 
+Good enough: a test that passes with workarounds counts as passed; the
+workaround is written down and the milestone moves on.
+
 ### V0.1 — PEA universe with prices
 
 Steps S1–S6 and S8 (prices part) in [data_sources.md](data_sources.md):
@@ -47,18 +187,36 @@ PEA-eligible ETF list, staging models and tests.
 Exit: `dim_asset` complete, ≥ 95 % of tickers loaded, dbt tests green,
 existing US marts unchanged.
 
+Good enough: the remaining 5 % of tickers are listed in `ingestion_state`
+and left for later; no time spent on hand-fixing individual tickers.
+
 ### V0.2 — Long-term metrics and data quality
 
 Steps S6b, S7, S8 (fundamentals part), S9, S10, then the semantic layer:
 
 - EUR conversion, weekly fundamentals snapshot, Stooq cross-check.
 - `data_quality` table and messages shown next to values.
-- MetricFlow semantic models and metrics: annualised return 1/3/5 years,
-  annualised volatility, max drawdown, Sharpe ratio, P/E, dividend yield
-  (estimate), net margin, debt/equity, ETF expense ratio and tracking
-  difference, average traded value in EUR.
+- MetricFlow semantic models and metrics:
+  - Performance: annualised return over 1, 3 and 5 years.
+  - Risk, several measures rather than one: annualised volatility,
+    maximum drawdown, Sharpe ratio, Sortino ratio (penalises only
+    downside volatility), Calmar ratio (return over maximum drawdown).
+  - Valuation and quality: P/E, dividend yield (estimate), net margin,
+    debt/equity.
+  - Cost (ETFs): expense ratio, tracking difference.
+  - Liquidity: average traded value in EUR.
+- **Calculation choices exposed as parameters**, with a documented
+  default: window (1, 3 or 5 years, default 3), risk-free rate (€STR or
+  0 %, default €STR), return frequency (daily or monthly, default
+  monthly). Each variant is a named MetricFlow metric, so the agent can
+  list them and ask which one to use.
+- **Look-ahead bias**: fundamentals are joined as known at the analysed
+  date (last snapshot on or before it), never the current value; enforced
+  by a dbt test.
+- **Survivorship bias**: every metric over 3 years or more carries the
+  `price_history` quality message.
 - Each metric validated against a hand-written SQL query and documented in
-  `docs/metrics.md`.
+  `docs/metrics.md` (definition, formula, default parameters, limits).
 
 MetricFlow is dbt's own semantic layer engine: semantic models and metrics
 are YAML files inside this dbt project. Nothing migrates; dbt keeps
@@ -67,30 +225,124 @@ the hosted Semantic Layer API, which this project does not use.
 
 Exit: every metric answers through `mf query` and matches its SQL check.
 
+Good enough: one variant per metric validated first; other variants added
+only when a question needs them.
+
 ### V0.3 — Natural-language analysis agent
 
-- Agent tools: `list_metrics()`, `list_dimensions()`,
-  `query_metrics(metrics, group_by, filters, order_by, limit)`, backed by
-  MetricFlow — no free-form SQL.
-- Claude API tool-use loop; system prompt requires citing metrics, filters
-  and the data quality message of every value used, and refusing
-  out-of-scope questions (e.g. "what should I buy?").
-- Evaluation set `eval/questions.yaml`: 40 questions (simple, filtered,
-  comparative, ambiguous, out of scope) with the expected answer or tool
-  call; evaluation script and score history.
-- Interface: CLI.
+**Tools** (each backed by MetricFlow or `data_quality`, no free-form SQL):
 
-Exit: ≥ 90 % on simple and filtered questions, ≥ 80 % overall, 100 % of
-out-of-scope questions refused.
+| Tool | Purpose |
+|---|---|
+| `list_metrics()` | Available metrics, their variants and defaults |
+| `list_dimensions()` | Available filters and groupings (sector, country, asset type…) |
+| `query_metrics(metrics, group_by, filters, order_by, limit)` | The only way to get numbers |
+| `get_asset_profile(ticker)` | Identity card: name, ISIN, country, sector, PEA status, ETF characteristics |
+| `explain_metric(name)` | Definition, formula, parameters and limits from `docs/metrics.md` |
+| `get_data_quality(ticker, field)` | Status and message for a value |
+| `get_user_profile()` | Mode, display preferences and risk profile |
+| `ask_user(question, options)` | Clarifying question when the request is ambiguous |
+
+Kept small on purpose: every extra tool is one more choice the model can
+get wrong.
+
+**Clarifying questions** (`ask_user`), two modes chosen by the user:
+
+| Mode | Behaviour | Intended for |
+|---|---|---|
+| **Guided** (default at first) | Restates the request (criterion, window, universe, risk measure, calculation variant) and waits for confirmation before every query | Getting started |
+| **Moderate** | Asks only when the ranking criterion or the universe is missing; otherwise applies defaults and states them in the answer | Once the defaults are familiar |
+
+Each question offers options plus one recommended option, with a one-line
+reason. At most two questions per request.
+
+**Risk measure chosen at request time**: when risk matters to the
+question, the agent asks which measure to use (volatility and maximum
+drawdown, Sharpe, Sortino, Calmar) and recommends one based on the
+request — e.g. maximum drawdown for "which ones fell the least?",
+Sortino for long-term comparisons, volatility for "which ones are the
+most stable?".
+
+**User profile** (stored in the private schema, never in git or a public
+demo; see [data_governance.md](data_governance.md)):
+- Display preferences: default mode, window and universe.
+- Risk profile: horizon and risk tolerance. Used **only** to pre-select
+  which criteria and risk measures to show and to recommend options in
+  clarifying questions — never to select, rank as suitable, or recommend
+  assets. Personalised investment advice is a regulated activity (in
+  France, AMF supervision); the tool stays on the analysis side.
+
+**Language**: the agent answers in the language of the question; metric
+names stay in English.
+
+**Boundary between analysis and advice** (non-negotiable):
+- The agent ranks and describes; it never says what to buy, sell or how
+  much to invest.
+- Disguised advice ("which one is best for me?", "where do I put
+  1,000 €?") is answered with a neutral ranking on an explicit criterion,
+  or refused.
+- Every ranking states the criterion and parameters used, so the choice
+  stays with the user.
+- A fixed disclaimer closes every answer that ranks assets.
+
+**Evaluation**:
+- 80–100 questions in `eval/questions.yaml`, generated from templates and
+  reviewed by hand. Categories: simple, filtered, comparative, ambiguous
+  (expects `ask_user`), out of scope, disguised advice, profile misuse
+  (e.g. "with my profile, which one should I take?").
+- Two scores per question: **tool-call correctness** (right metrics,
+  filters, order; checked automatically) and **answer faithfulness**
+  (numbers quoted match the tool result; checked by a script).
+- Each question run 3–5 times: success rate and stability.
+- 20 % of questions held out, never looked at while tuning prompts or
+  metric descriptions; used for the final score only.
+- Expected answers computed on a frozen, dated Neon schema
+  `eval_snapshot`, so scores stay comparable over time.
+- Results stored by date; small samples reported with their margin of
+  error (at 40 questions and 80 %, roughly ±12 points).
+
+**Interface**: an MCP server (`mcp_server/`) exposes the 8 tools and the
+system prompt rules. The author asks questions in Claude Desktop or
+Claude Code; the model runs on the subscription, so no API key and no
+per-token billing.
+
+**How the evaluation runs**: decided at the start of wave 6, with no new
+spending. Until then the question set, the expected answers and the
+scoring rules are built; questions can be asked by hand in Claude Desktop
+and scored with the same rules on a smaller sample.
+
+Exit: on the held-out set, ≥ 90 % tool-call correctness on simple and
+filtered questions, ≥ 80 % overall, ≥ 95 % faithfulness, 100 % of out-of-
+scope and disguised-advice questions refused or neutralised.
+
+Good enough: thresholds reached once on the held-out set; further prompt
+tuning goes to the idea box.
+
+### V0.4 — Research question: does the semantic layer help?
+
+Question: *how many errors does a semantic layer prevent, compared with an
+agent writing its own SQL?*
+
+- **Agent A**: text-to-SQL, receives the database schema, writes SQL.
+- **Agent B**: the V0.3 agent, through MetricFlow.
+- Needs an automated way to run both agents; chosen with the V0.3
+  evaluation method, without new spending unless decided then.
+- Same questions, same snapshot, same model: tool-call or SQL correctness,
+  answer faithfulness, stability, token cost.
+- Result written up in `docs/research_semantic_layer.md`, base for a
+  Medium article.
+
+Exit: both agents scored on the full set; differences reported with
+their margin of error.
 
 ---
 
-## Post-MVP
+## 6. Post-MVP
 
 Ordered roughly by when the project gets shared.
 
-- **Expose the semantic layer as an MCP server**, so any MCP client
-  (Claude Desktop, Claude Code) can query the metrics.
+- **Remote MCP server** (the local one is built in V0.3): authenticated,
+  rate-limited, read-only role, so others can query the metrics.
 - **Public demo**: Streamlit page or a published artifact, to be decided.
   Only derived metrics are shown, never raw third-party files (see
   terms of use in [data_sources.md](data_sources.md)).
@@ -111,7 +363,7 @@ Ordered roughly by when the project gets shared.
 
 ---
 
-## Risks
+## 7. Risks
 
 Data risks and their fixes are tracked in
 [data_sources.md](data_sources.md) (sections 6, 7 and 10). Project-level
@@ -124,5 +376,9 @@ risks:
 | Neon free-tier limits | Size and compute checks after each run (data_sources.md, section 10) |
 | MetricFlow integration harder than expected | F2 test before V0.2 |
 | Third-party terms of use | Register in [data_governance.md](data_governance.md), reviewed quarterly; raw files kept out of git by `.gitignore` and a pre-commit hook |
-| Agent answers wrong but plausible | Evaluation set, mandatory citations |
-| Long project, late visible result | Three milestones, each one usable on its own |
+| Agent answers wrong but plausible | Two scores (tool call, faithfulness), repeated runs, held-out set |
+| Agent drifts into investment advice | Non-negotiable boundary, disguised-advice questions in evaluation |
+| Look-ahead and survivorship bias | Point-in-time joins tested in dbt; quality message on long-range metrics |
+| Single risk measure misleads | Several risk metrics with explicit parameters |
+| Unplanned spending | No paid API; any paid service is an "always ask" in CLAUDE.md |
+| Long project, late visible result | Milestones with "good enough" criteria and an idea box |

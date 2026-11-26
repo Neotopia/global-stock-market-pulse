@@ -2,8 +2,8 @@
 
 Companion to [roadmap.md](roadmap.md). Describes where each piece of data
 comes from, how it is loaded, what can break and how it is detected. The
-implementation steps (section 9) are the single source of truth for the
-build.
+step specifications (section 9) describe what each step does; their
+state and order are tracked only in [roadmap.md](roadmap.md), the plan.
 
 ---
 
@@ -111,8 +111,8 @@ universe and ETF characteristics must come from elsewhere.
   `expense_ratio`, `distribution`, `replication`, `issuer`, `currency`,
   `checked_on`.
 - **Values**: extracted from each ETF's key information document (KID, PDF)
-  with the Claude API, then reviewed by hand. No scraping of third-party
-  sites.
+  in a Claude Code session (subscription, no API), then reviewed by hand.
+  No scraping of third-party sites.
 - **Automatic complement**: prices and assets under management from
   yfinance when available.
 - **Check**: dbt test flags rows checked more than a year ago.
@@ -126,7 +126,8 @@ universe and ETF characteristics must come from elsewhere.
 | **dlt** (open-source Python library) | Loading into Neon: incremental (remembers the last date per ticker), merge, schema, state, retries | Does not extract data: a small function calls yfinance and yields rows to dlt |
 | **FinanceDatabase** (GitHub JerBouma) | ISIN, exchange, country and Yahoo ticker for ~300,000 symbols; cross-checks the composition file and the ISIN → ticker mapping | Does not decide PEA eligibility |
 | **GLEIF** (official LEI registry) | Legal head-office country per company; ISIN → LEI mapping as a daily CSV, plus an API | Says nothing about corporate tax or ETFs |
-| **Claude API** | Extracts expense ratio, benchmark, replication and distribution from ETF KIDs | Not free (negligible cost for ~30 PDFs); every row reviewed by hand |
+| **Claude Code session** (subscription) | Reads ETF KIDs and fills expense ratio, benchmark, replication and distribution | No script, no API key; every row reviewed by hand |
+| **MCP server** (`mcp` Python SDK) | Exposes the agent's tools to Claude Desktop / Claude Code | The model runs on the subscription, not on the paid API |
 | **MetricFlow** (dbt's semantic layer engine) | Metrics defined in YAML inside the dbt project, queried with `mf query` | No hosted API without dbt Cloud; not needed here |
 
 ---
@@ -187,7 +188,7 @@ refers to section 9.
 | Unreliable dividends | Misleading yield | Status `estimated` and a systematic message | S10 |
 | Inconsistent units | Wrong metrics, no visible error | Normalisation in `stg_fundamentals`, range tests | S8 |
 | Yahoo's own sector classification | Inconsistent with the index | Composition file sector first; yfinance as cross-check, disagreement flagged | S4, S8 |
-| ETFs: expense ratio, AUM, benchmark incomplete | Costs not comparable | Seed extracted from KIDs with Claude, reviewed by hand; missing field flagged | S6, S10 |
+| ETFs: expense ratio, AUM, benchmark incomplete | Costs not comparable | Seed filled from KIDs in a Claude Code session, reviewed by hand; missing field flagged | S6, S10 |
 | Incomplete data in general | Biased rankings | Completeness measure, exposure threshold | S9 |
 
 ---
@@ -260,16 +261,16 @@ with each result and must quote them.
 
 ---
 
-## 9. Implementation steps
+## 9. Step specifications
 
-Recommended order; each item fits in one commit. Milestones are in
-[roadmap.md](roadmap.md).
+What each step does. Lots, order, dependencies and state are in
+[roadmap.md](roadmap.md), section 1.
 
 **V0.0 — Feasibility**
-- [ ] **F1** yfinance from GitHub Actions on 650 tickers: failure rate,
+- **F1** yfinance from GitHub Actions on 650 tickers: failure rate,
   duration, rate-limit errors.
-- [ ] **F2** MetricFlow on Neon: one semantic model, one metric, `mf query`.
-- [ ] **F3** Stooq: API key requirement, quota, terms of use.
+- **F2** MetricFlow on Neon: one semantic model, one metric, `mf query`.
+- **F3** Stooq: API key requirement, quota, terms of use.
 
 **V0.0 — Compliance gate (blocking)**
 
@@ -277,64 +278,64 @@ Each item is read on the provider's own page and recorded in
 [data_governance.md](data_governance.md). A "no" stops the steps listed
 until the source is replaced or the use is changed.
 
-- [ ] **G1** Yahoo Finance terms: personal storage of prices allowed;
+- **G1** Yahoo Finance terms: personal storage of prices allowed;
   confirms derived metrics only in any public output. Blocks: S2, S3, S7.
-- [ ] **G2** iShares holdings file terms: personal automated download
+- **G2** iShares holdings file terms: personal automated download
   allowed. Blocks: S4. Fallback: another physically replicating STOXX 600
   ETF, or a manually downloaded file.
-- [ ] **G3** Stooq terms (stooq.com/terms.html): automated cross-check
+- **G3** Stooq terms (stooq.com/terms.html): automated cross-check
   allowed. Blocks: S6b. Fallback: Alpha Vantage.
-- [ ] **G4** Finviz terms (finviz.com/help/terms-conditions.ashx):
+- **G4** Finviz terms (finviz.com/help/terms-conditions.ashx):
   automated screener and news access. Blocks: any new Finviz use; if
   prohibited, existing calls are removed (see data_governance.md, section 4).
-- [ ] **G5** SSGA US terms: keeping top holdings in `seeds/tickers.csv` in a
+- **G5** SSGA US terms: keeping top holdings in `seeds/tickers.csv` in a
   public repo. If not allowed, the seed moves to Neon only.
-- [ ] **G6** Licences of dlt and the Claude API commercial terms. Blocks:
-  S2 (dlt), S6 (Claude).
-- [ ] **G7** GLEIF terms of the ISIN → LEI file confirmed (data is CC0).
+- **G6** Licences of dlt and of the MCP Python SDK. Blocks: S2 (dlt),
+  L6a (MCP server).
+- **G7** GLEIF terms of the ISIN → LEI file confirmed (data is CC0).
   Blocks: S5b.
 
 **V0.1 — PEA universe with prices**
-- [ ] **S1** Create `ingest/` and move code per source (`yahoo_prices.py`,
+- **S1** Create `ingest/` and move code per source (`yahoo_prices.py`,
   `yahoo_fundamentals.py`, `stoxx600.py`, `spdr.py`, `finviz.py`);
   `load_data.py` becomes the orchestrator. No behaviour change.
-- [ ] **S2** Install dlt, configure the Neon destination (`DATABASE_URL`
+- **S2** Install dlt, configure the Neon destination (`DATABASE_URL`
   or a git-ignored `.dlt/secrets.toml`), write a dlt resource for yfinance
   prices in batches of 50.
-- [ ] **S3** Incremental prices with dlt: date cursor,
+- **S3** Incremental prices with dlt: date cursor,
   `write_disposition="merge"`, key `(ticker, date)`, re-read last
   5 sessions. History never dropped; workflow fails if 0 rows loaded;
   ticker inactive after 5 failures; `--full-refresh <ticker>` option.
-- [ ] **S4** Download and validate the STOXX 600 composition into Neon:
+- **S4** Download and validate the STOXX 600 composition into Neon:
   ISIN and sector from this file take priority over yfinance; every
   quarterly version kept.
-- [ ] **S5** ISIN → ticker mapping: FinanceDatabase + exchange suffix table,
+- **S5** ISIN → ticker mapping: FinanceDatabase + exchange suffix table,
   cross-checked with the composition file; verification script.
-- [ ] **S5b** Legal head-office country from the GLEIF ISIN → LEI file and
+- **S5b** Legal head-office country from the GLEIF ISIN → LEI file and
   LEI records, stored in `dim_asset`; disagreements with the ISIN prefix
   written to `data_quality`.
-- [ ] **S6** PEA ETF seed (15–30 rows): KID extraction with the Claude API,
+- **S6** PEA ETF seed (15–30 rows): KIDs read in a Claude Code session,
   manual review, then PEA overrides.
-- [ ] **S8a** Staging models for prices, corporate actions, composition and
+- **S8a** Staging models for prices, corporate actions, composition and
   ETFs, with tests: move > 50 % with no event, missing days, accepted
   values, no UK or CH row with `pea_eligible = true`.
 
 **V0.2 — Long-term metrics and data quality**
-- [ ] **S6b** Stooq cross-check on 20 random tickers per run; gap > 1 % →
+- **S6b** Stooq cross-check on 20 random tickers per run; gap > 1 % →
   `divergent` and full reload of the ticker.
-- [ ] **S7** Weekly fundamentals snapshot in the first run of the week.
-- [ ] **S8b** `stg_fundamentals`: unit normalisation, range tests, sector
+- **S7** Weekly fundamentals snapshot in the first run of the week.
+- **S8b** `stg_fundamentals`: unit normalisation, range tests, sector
   disagreement between composition and yfinance.
-- [ ] **S9** `data_completeness` mart and `dbt source freshness`;
+- **S9** `data_completeness` mart and `dbt source freshness`;
   completeness threshold below which a metric is not exposed.
-- [ ] **S10** `data_quality` model, `data_quality_messages.csv`,
+- **S10** `data_quality` model, `data_quality_messages.csv`,
   `manual_checks.csv`, quality shown as a text column or tooltip in
   dashboards.
-- [ ] **S11** Platform limit checks after each run (section 10.3).
-- [ ] **S12** Read-only Neon role for Metabase and every reading tool
+- **S11** Platform limit checks after each run (section 10.3).
+- **S12** Read-only Neon role for Metabase and every reading tool
   (data_governance.md, section 2.2).
 
-- [ ] **S13** `governance-review.yml`: quarterly GitHub issue with the
+- **S13** `governance-review.yml`: quarterly GitHub issue with the
   review checklist (data_governance.md, section 5).
 
 Recurring: review data_governance.md every quarter and before any public

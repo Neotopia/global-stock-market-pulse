@@ -29,7 +29,7 @@ the provider's page at the next review.
 | **FinanceDatabase** | MIT licence | Primary (package metadata) | Neon (+ `data/` cache) | Yes, keeping the licence notice |
 | **dlt** | Open source (licence to confirm in S2) | To check | — | Code: yes |
 | **MetricFlow** | Apache 2.0 from version 0.209.0 (October 2025); earlier versions BSL or AGPL | Primary (dbt Labs) | — | Code: yes; pin ≥ 0.209.0 |
-| **Claude API** | Anthropic commercial terms; only public ETF documents are sent | To check | KID extracts in `seeds/etf_pea.csv` | Extracted facts: yes |
+| **Claude (subscription)** via Claude Desktop / Claude Code and the MCP server | Consumer subscription terms; no paid API used (decision of 2026-11-26) | To check | KID facts in `seeds/etf_pea.csv` | Extracted facts: yes |
 | **Neon** | Free tier, provider terms | — | Hosts all data | No (private database) |
 | **Alpha Vantage, EODHD, OpenBB** | Post-MVP | Not checked | — | — |
 
@@ -56,6 +56,10 @@ it at once; history is only rewritten with explicit approval.
   workflow.
 - Personal portfolio data, when added, lives in a separate schema with no
   grant to the read-only role used by public-facing tools.
+- The agent's user profile (mode, preferences, horizon, risk tolerance)
+  lives in the same private schema. It is personal data: never committed,
+  never shown in a demo, passed to Claude (through the MCP server) only as
+  the few fields the agent needs to choose which criteria to show.
 
 ### 2.3 CI logs
 
@@ -63,11 +67,12 @@ The repository is public, so GitHub Actions logs are public. Workflows
 never print raw rows, connection strings or values derived from secrets
 (GitHub masks secrets, not values built from them).
 
-### 2.4 Claude API
+### 2.4 Claude (Desktop, Code and MCP server)
 
-Only public documents (ETF KIDs) and aggregate questions are sent. No
-personal portfolio data is sent without a deliberate decision recorded
-here.
+Only public documents (ETF KIDs), metric results and the profile fields
+listed above reach Claude. No personal portfolio data is passed without a
+deliberate decision recorded here. No API key exists for this project;
+creating one is an "always ask" in `CLAUDE.md`.
 
 ---
 
