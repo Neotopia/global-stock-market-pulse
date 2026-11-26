@@ -16,5 +16,8 @@ psycopg2-binary
 python-dotenv
 
 # dbt
-dbt-core
-dbt-postgres
+dbt-core==1.12.7
+dbt-postgres==1.11.0
+# Semantic layer (MetricFlow, Apache 2.0; decision 2026-11-26)
+metricflow==0.214.0
+dbt-metricflow==0.16.0
