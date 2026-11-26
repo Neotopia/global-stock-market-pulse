@@ -1,0 +1,8 @@
+# Fictional tickers for tests only, not real listings.
+AAA.PA
+BBB.DE
+CCC.AS
+
+DDD.MI
+AAA.PA
+EEE.L

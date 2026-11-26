@@ -1,0 +1,61 @@
+name: Feasibility F1 (yfinance)
+
+# Manual only: test F1 of docs/roadmap.md (V0.0). Downloads prices from
+# Yahoo Finance, so it must not run before compliance item G1 is cleared.
+# Writes an aggregate summary only (counts, timings, error categories).
+on:
+  workflow_dispatch:
+    inputs:
+      tickers_file:
+        description: "Path in the repo to the ticker list (one Yahoo symbol per line, or CSV with a 'ticker' column)"
+        required: true
+      batch_size:
+        description: "Tickers per batch"
+        default: "50"
+      requests_per_minute:
+        description: "Client-side request cap"
+        default: "60"
+      period:
+        description: "yfinance history period"
+        default: "5y"
+
+permissions:
+  contents: read
+
+jobs:
+  f1:
+    name: Run F1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install yfinance
+        run: pip install yfinance
+
+      - name: Run F1
+        env:
+          TICKERS_FILE: ${{ inputs.tickers_file }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          RPM: ${{ inputs.requests_per_minute }}
+          PERIOD: ${{ inputs.period }}
+        run: |
+          python scripts/feasibility/f1_yfinance_feasibility.py "$TICKERS_FILE" \
+            --batch-size "$BATCH_SIZE" \
+            --requests-per-minute "$RPM" \
+            --period "$PERIOD" \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --json-file f1_summary.json
+
+      - name: Upload aggregate summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: f1-summary
+          path: f1_summary.json
