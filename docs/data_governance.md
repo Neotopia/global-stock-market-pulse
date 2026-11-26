@@ -26,6 +26,7 @@ the provider's page at the next review.
 | **Finviz** (via `finvizfinance`) | Terms reportedly prohibit automated scraping (terms page not read) | Secondary | Neon (`ticker_news_raw`) | No; **open decision** (section 4) |
 | **Wikipedia** (S&P 500 fallback) | CC BY-SA, attribution required | Primary (general) | Neon | Yes, with attribution |
 | **Stooq** | Described as free for non-commercial use; API key now reported for scripted downloads; low daily quota; data may fall under exchange terms | Secondary | Neon (cross-check only) | No; derived checks only |
+| **ECB Data Portal** (€STR) | Reuse of ECB statistics allowed with source quoted (to confirm, gate G8) | Secondary | Neon | Derived metrics, source quoted |
 | **FinanceDatabase** | MIT licence | Primary (package metadata) | Neon (+ `data/` cache) | Yes, keeping the licence notice |
 | **dlt** | Open source (licence to confirm in S2) | To check | — | Code: yes |
 | **MetricFlow** | Apache 2.0 from version 0.209.0 (October 2025); earlier versions BSL or AGPL | Primary (dbt Labs) | — | Code: yes; pin ≥ 0.209.0 |

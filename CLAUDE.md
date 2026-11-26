@@ -24,9 +24,12 @@
     GitHub secret, dlt credentials);
   - call any paid service or API — including the Claude API, which this
     project does not use;
-  - any network call to a source whose compliance item (G1–G7) is not
+  - any network call to a source whose compliance item (G1–G8) is not
     cleared;
   - change the refresh cadence or the GitHub Actions schedules;
+  - reaching checkpoint C1 or C2 of the plan (how the agent and the
+    evaluation run): stop, present `docs/study_agent_runtime.md` with a
+    recommendation, and wait for the author's choice;
   - any choice that changes what the author sees in the dashboards or in
     the agent's answers, including the advice boundary and evaluation
     thresholds.

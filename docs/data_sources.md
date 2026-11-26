@@ -125,6 +125,7 @@ universe and ETF characteristics must come from elsewhere.
 |---|---|---|
 | **dlt** (open-source Python library) | Loading into Neon: incremental (remembers the last date per ticker), merge, schema, state, retries | Does not extract data: a small function calls yfinance and yields rows to dlt |
 | **FinanceDatabase** (GitHub JerBouma) | ISIN, exchange, country and Yahoo ticker for ~300,000 symbols; cross-checks the composition file and the ISIN → ticker mapping | Does not decide PEA eligibility |
+| **ECB Data Portal** | €STR daily rate (default risk-free rate) | Behind gate G8 |
 | **GLEIF** (official LEI registry) | Legal head-office country per company; ISIN → LEI mapping as a daily CSV, plus an API | Says nothing about corporate tax or ETFs |
 | **Claude Code session** (subscription) | Reads ETF KIDs and fills expense ratio, benchmark, replication and distribution | No script, no API key; every row reviewed by hand |
 | **MCP server** (`mcp` Python SDK) | Exposes the agent's tools to Claude Desktop / Claude Code | The model runs on the subscription, not on the paid API |
@@ -154,7 +155,8 @@ fundamentals and partial ETF data, with better European ticker coverage.
 | OpenBB | — | Depends on providers | Post-MVP |
 
 **Stooq cross-check**: on each scheduled run, 20 random tickers, closing
-price compared over the last 5 sessions. Gap > 1 % → status `divergent`
+price compared over the last 5 sessions, stored in
+`stooq_check_results`. Gap > 1 % → status `divergent`
 in `data_quality` and the ticker is listed for manual review and full
 reload.
 
@@ -294,6 +296,9 @@ until the source is replaced or the use is changed.
   L6a (MCP server).
 - **G7** GLEIF terms of the ISIN → LEI file confirmed (data is CC0).
   Blocks: S5b.
+- **G8** ECB Data Portal terms for the €STR series (reuse of ECB
+  statistics). Blocks: S15. Fallback: 0 % risk-free rate with a quality
+  message.
 
 **V0.1 — PEA universe with prices**
 - **S1** Create `ingest/` and move code per source (`yahoo_prices.py`,
@@ -316,6 +321,10 @@ until the source is replaced or the use is changed.
   written to `data_quality`.
 - **S6** PEA ETF seed (15–30 rows): KIDs read in a Claude Code session,
   manual review, then PEA overrides.
+- **S8c** `dim_asset`: union of indices, STOXX 600 stocks and ETFs; PEA
+  eligibility macro (`is_pea_eligible`) with `pea_overrides.csv` taking
+  priority; tests: unique ticker and ISIN, accepted `asset_type`, ETF
+  expense ratio not null, no UK or CH row eligible.
 - **S8a** Staging models for prices, corporate actions, composition and
   ETFs, with tests: move > 50 % with no event, missing days, accepted
   values, no UK or CH row with `pea_eligible = true`.
@@ -335,6 +344,11 @@ until the source is replaced or the use is changed.
 - **S12** Read-only Neon role for Metabase and every reading tool
   (data_governance.md, section 2.2).
 
+- **S14** `prices_daily_eur`: adjusted prices converted to EUR with the
+  daily FX rates loaded by S3 (`EURUSD=X`, `EURGBP=X`, `EURCHF=X`,
+  `EURSEK=X`, `EURDKK=X`, `EURNOK=X`, `EURPLN=X`).
+- **S15** €STR daily rate from the ECB Data Portal (one small download per
+  run, incremental), used as the default risk-free rate.
 - **S13** `governance-review.yml`: quarterly GitHub issue with the
   review checklist (data_governance.md, section 5).
 
