@@ -22,3 +22,20 @@ __pycache__/
 
 # Practice / scratch files — not part of the portfolio
 exercices_pandas_index.py
+
+# dlt credentials — never commit (config.toml without secrets is fine)
+.dlt/secrets.toml
+
+# Raw third-party files and local caches: their terms forbid redistribution.
+# See docs/data_governance.md. Blocked again by the no-raw-data pre-commit hook.
+data/
+
+# Personal data (portfolio, positions) — never versioned
+private/
+
+# Agent and evaluation run logs: they may contain personal questions
+eval/runs/
+logs/agent/
+
+# Local virtual environment
+.venv/
