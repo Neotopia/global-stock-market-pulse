@@ -1,6 +1,6 @@
 name: Feasibility F1 (yfinance)
 
-# Manual only: test F1 of docs/roadmap.md (V0.0). Downloads prices from
+# Manual only: feasibility test F1. Downloads prices from
 # Yahoo Finance, so it must not run before compliance item G1 is cleared.
 # Writes an aggregate summary only (counts, timings, error categories).
 on:

@@ -27,7 +27,7 @@ exercices_pandas_index.py
 .dlt/secrets.toml
 
 # Raw third-party files and local caches: their terms forbid redistribution.
-# See docs/data_governance.md. Blocked again by the no-raw-data pre-commit hook.
+# Blocked again by the no-raw-data pre-commit hook.
 data/
 
 # Personal data (portfolio, positions) — never versioned
@@ -39,3 +39,9 @@ logs/agent/
 
 # Local virtual environment
 .venv/
+
+# Personal planning and session docs — kept locally, not published
+docs/roadmap.md
+docs/data_sources.md
+docs/data_governance.md
+CLAUDE.md

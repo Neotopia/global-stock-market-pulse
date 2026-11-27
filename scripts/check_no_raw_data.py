@@ -28,7 +28,7 @@ def main(paths: list[str]) -> int:
     for error in errors:
         print(error)
     if errors:
-        print("See docs/data_governance.md (raw third-party data stays out of git).")
+        print("Raw third-party data stays out of git (see .gitignore).")
     return 1 if errors else 0
 
 
