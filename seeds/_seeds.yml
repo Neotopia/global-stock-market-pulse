@@ -31,3 +31,59 @@ seeds:
           Values: 'spdr' (SSGA ETF holdings), 'wikipedia_sp500' (fallback), 'manual' (fixed indices).
       - name: etf
         description: "SPDR sector ETF this stock belongs to (XLK, XLF, XLV, XLY, XLE). Empty for indices."
+
+  - name: etf_pea
+    description: >
+      Hand-curated PEA-eligible ETF reference list (spec S6). Every value is extracted
+      from the issuer's official product page or KID named in source_url, then reviewed
+      by hand. A field is left empty when the page did not state it. Descriptive only:
+      the project ranks and compares, it never recommends.
+    config:
+      column_types:
+        expense_ratio: numeric
+        checked_on: date
+        pea_eligible_claimed: boolean
+    columns:
+      - name: ticker
+        description: "Yahoo Finance symbol with exchange suffix (.PA Euronext Paris, .DE Xetra)."
+        tests:
+          - not_null
+          - unique
+      - name: isin
+        description: "ISIN of the share class read on the source page."
+        tests:
+          - not_null
+          - unique
+      - name: name
+        description: "Share-class name as shown by the issuer."
+      - name: benchmark
+        description: "Benchmark index as named by the issuer."
+      - name: expense_ratio
+        description: "Ongoing charges / management fee as a decimal (0.0038 = 0.38 % a year)."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 0.02
+      - name: distribution
+        description: "'accumulating' or 'distributing'. Empty when the page allows both."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['accumulating', 'distributing']
+      - name: replication
+        description: "'physical' or 'synthetic' (swap-based)."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['physical', 'synthetic']
+      - name: issuer
+        description: "Fund issuer brand."
+      - name: currency
+        description: "Share-class / trading currency on the listed exchange."
+      - name: checked_on
+        description: "Date the source page was read. Rows older than 365 days fail assert_etf_pea_checked_recently."
+      - name: source_url
+        description: "Official issuer product page or KID that the values come from."
+      - name: pea_eligible_claimed
+        description: "True when the source page explicitly states PEA eligibility."
