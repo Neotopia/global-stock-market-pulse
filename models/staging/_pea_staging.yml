@@ -1,0 +1,99 @@
+version: 2
+
+models:
+  - name: stg_prices_daily
+    description: "PEA daily prices, one row per ticker and trading date. View over pea_raw.prices_daily_raw."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ticker, price_date]
+    columns:
+      - name: ticker
+        description: "Yahoo Finance symbol with exchange suffix."
+        tests: [not_null]
+      - name: price_date
+        description: "Trading date."
+        tests: [not_null]
+      - name: close
+        description: "Raw close, not adjusted."
+      - name: adj_close
+        description: "Close adjusted for splits and dividends."
+
+  - name: stg_corporate_actions
+    description: "Dividends and splits, one row per ticker, date and action type."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ticker, action_date, action_type]
+    columns:
+      - name: ticker
+        tests: [not_null]
+      - name: action_date
+        tests: [not_null]
+      - name: action_type
+        description: "'dividend' or 'split' (lower-cased)."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['dividend', 'split']
+      - name: action_value
+        description: "Dividend per share, or split ratio."
+
+  - name: stg_stoxx600_composition
+    description: >
+      STOXX Europe 600 holdings per as_of_date version. isin is nullable: the iShares
+      file has none; the mapping comes from L3a's ticker_mapping, joined in dim_asset (L3c).
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [as_of_date, ticker, exchange]
+    columns:
+      - name: as_of_date
+        tests: [not_null]
+      - name: ticker
+        tests: [not_null]
+      - name: exchange
+        tests: [not_null]
+      - name: isin
+        description: "Null in the current iShares export; filled downstream from ticker_mapping."
+      - name: country
+        description: "Country name as written by iShares (e.g. 'United Kingdom', 'Switzerland')."
+      - name: asset_class
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Equity']
+      - name: currency
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['EUR', 'GBP', 'CHF', 'SEK', 'NOK', 'DKK', 'PLN', 'USD']
+
+  - name: stg_etf_pea
+    description: "Typed view over the hand-curated etf_pea seed."
+    columns:
+      - name: ticker
+        tests: [not_null, unique]
+      - name: isin
+        tests: [not_null, unique]
+      - name: distribution
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['accumulating', 'distributing']
+      - name: replication
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['physical', 'synthetic']
+      - name: currency
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['EUR', 'USD']
+      - name: checked_on
+        tests: [not_null]
+      - name: pea_eligible_claimed
+        tests: [not_null]

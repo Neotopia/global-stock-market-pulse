@@ -1,0 +1,37 @@
+version: 2
+
+sources:
+  - name: pea_raw
+    schema: pea_raw
+    description: >
+      Raw PEA data loaded by dlt (`ingest/`). Raw Yahoo prices stay in the private
+      Neon database only (decision G1); the public repo holds code and derived metrics.
+    tables:
+      - name: prices_daily_raw
+        description: "Daily OHLCV from yfinance, one row per ticker and trading date."
+        columns:
+          - name: ticker
+          - name: date
+          - name: open
+          - name: high
+          - name: low
+          - name: close
+            description: "Raw close, not adjusted for splits or dividends."
+          - name: adj_close
+            description: "Close adjusted for splits and dividends by Yahoo."
+          - name: volume
+      - name: corporate_actions_raw
+        description: "Dividends and splits from yfinance, key ticker + date + action_type."
+        columns:
+          - name: ticker
+          - name: date
+          - name: action_type
+          - name: value
+            description: "Dividend amount per share, or split ratio."
+      - name: ingestion_state
+        description: "Per-ticker incremental load bookkeeping (last loaded date, failure count)."
+      - name: stoxx600_composition_raw
+        description: >
+          STOXX Europe 600 composition from the hand-downloaded iShares export, one
+          version per as_of_date. The file has no ISIN column: isin is null here and
+          the ISIN/ticker mapping lives in a separate ticker_mapping table (L3a).
