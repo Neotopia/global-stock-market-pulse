@@ -335,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"holdings file (default: newest file in {DATA_DIR})")
     parser.add_argument("--dry-run", action="store_true", help="parse and validate only")
     args = parser.parse_args(argv)
+    from dotenv import load_dotenv  # DATABASE_URL from the git-ignored .env, as load_data.py does
+    load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s — %(message)s")
     try:
         as_of, df, issues = run(args.path, dry_run=args.dry_run)

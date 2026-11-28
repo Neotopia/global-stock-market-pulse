@@ -101,3 +101,11 @@ def test_full_refresh_one_ticker(pipeline):
     run(pipeline, fake, WED, tickers=(), full_refresh_ticker="AAA")
     assert fake.calls == ["AAA"]
     assert query(pipeline, "SELECT count(*) FROM {ds}.prices_daily_raw")[0][0] == 2
+
+
+def test_unpooled_url_drops_neon_pooler_suffix():
+    from ingest.yahoo_prices import unpooled_url
+
+    assert (unpooled_url("postgresql://u:p@ep-x-pooler.c-5.eu-central-1.aws.neon.tech/db?sslmode=require")
+            == "postgresql://u:p@ep-x.c-5.eu-central-1.aws.neon.tech/db?sslmode=require")
+    assert unpooled_url("postgresql://u:p@localhost:5432/db") == "postgresql://u:p@localhost:5432/db"

@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+import re
 from os import environ
 from pathlib import Path
 
@@ -189,13 +190,19 @@ def collect_batch(
 
 # ── dlt plumbing ──────────────────────────────────────────────────────────────
 
+def unpooled_url(url: str) -> str:
+    """Neon's pooler (PgBouncer) rejects the search_path startup option that dlt
+    sends, so dlt connects to the direct endpoint: same host without "-pooler"."""
+    return re.sub(r"(@[^/@]*?)-pooler\.", r"\1.", url, count=1)
+
+
 def make_destination():
-    """Postgres/Neon from DATABASE_URL, else from the git-ignored
-    .dlt/secrets.toml ([destination.postgres.credentials])."""
+    """Postgres/Neon from DATABASE_URL (direct endpoint), else from the
+    git-ignored .dlt/secrets.toml ([destination.postgres.credentials])."""
     import dlt
 
     url = environ.get("DATABASE_URL")
-    return dlt.destinations.postgres(credentials=url) if url else dlt.destinations.postgres()
+    return dlt.destinations.postgres(credentials=unpooled_url(url)) if url else dlt.destinations.postgres()
 
 
 def make_pipeline(destination=None, settings: PricesSettings | None = None, pipelines_dir=None):
