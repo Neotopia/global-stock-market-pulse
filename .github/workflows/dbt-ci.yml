@@ -47,3 +47,6 @@ jobs:
 
       - name: Parse dbt models (validates Jinja + ref() without DB connection)
         run: dbt parse
+
+      - name: Run Python unit tests (Neon tests skip without DATABASE_URL)
+        run: pytest tests/python
