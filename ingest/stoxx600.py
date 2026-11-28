@@ -2,12 +2,15 @@
 
 No automated download: the iShares terms of use were not found, so the author saves
 the "all holdings" export of the iShares STOXX Europe 600 UCITS ETF (DE)
-(EXSA, DE0002635307) by hand each quarter into data/stoxx600/ (git-ignored):
+(EXSA, DE0002635307; any STOXX Europe 600 share class works) by hand each quarter
+into data/stoxx600/ (git-ignored):
 
-  data/stoxx600/EXSA_holdings_YYYY-MM-DD.csv     (.xlsx also accepted)
+  data/stoxx600/STT6_holdings_YYYY-MM-DD.csv     (or EXSA_…; .xlsx also accepted)
 
-ISIN and sector from this file take priority over yfinance downstream. Every
-quarterly version is kept: rows are merged on (as_of_date, isin) into
+Sector and country from this file take priority over yfinance downstream. The
+export has no ISIN column: isin stays null here and is filled by the mapping lot
+(L3a). Identity key is (as_of_date, ticker, exchange). Every quarterly version is
+kept: rows are merged on that key into
 stoxx600_composition_raw, so loading the same file twice changes nothing and a new
 as_of_date adds a new version without touching older ones.
 
@@ -36,7 +39,8 @@ PIPELINE_NAME = "stoxx600"
 SOURCE_FUND = "EXSA"  # iShares STOXX Europe 600 UCITS ETF (DE), DE0002635307
 
 MIN_ROWS, MAX_ROWS = 550, 650
-WEIGHT_TOLERANCE = 2.0  # percentage points around 100 %; cash/derivatives are dropped
+# Equity weights as a share of the whole fund (cash and derivatives excluded).
+MIN_WEIGHT, MAX_WEIGHT = 95.0, 101.0
 
 # Header aliases (English and German iShares exports) → normalised column name.
 COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
@@ -51,17 +55,14 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "exchange": ("exchange", "börse", "boerse"),
     "currency": ("currency", "market currency", "marktwährung", "währung"),
 }
-REQUIRED = ("ticker", "name", "sector", "asset_class", "weight_pct", "isin", "country")
+REQUIRED = ("ticker", "name", "sector", "asset_class", "weight_pct", "country", "exchange")
 EQUITY_CLASSES = {"equity", "aktien"}
 
-# iShares sector labels (GICS-based), English and German.
+# iShares sector labels (GICS-based, English export).
 KNOWN_SECTORS = {
     "Communication", "Communication Services", "Consumer Discretionary", "Consumer Staples",
     "Energy", "Financials", "Health Care", "Industrials", "Information Technology",
     "Materials", "Real Estate", "Utilities",
-    "Kommunikation", "Zyklische Konsumgüter", "Nichtzyklische Konsumgüter", "Energie",
-    "Financials", "Gesundheitsversorgung", "Industrie", "IT", "Materialien", "Immobilien",
-    "Versorger",
 }
 
 AS_OF_LABEL = re.compile(r"^\s*(fund )?(holdings as of|positionen per|stand)\b", re.I)
@@ -118,20 +119,20 @@ def _norm(cell: str) -> str:
 
 
 def find_header(rows: list[list[str]]) -> int:
-    """Index of the table header: the first row with both a ticker and an ISIN column."""
+    """Index of the table header: the first row with a ticker and an asset class column."""
     for i, row in enumerate(rows):
         cells = {_norm(c) for c in row}
-        if cells & set(COLUMN_ALIASES["ticker"]) and "isin" in cells:
+        if cells & set(COLUMN_ALIASES["ticker"]) and cells & set(COLUMN_ALIASES["asset_class"]):
             return i
-    raise CompositionError("no header row with Ticker and ISIN columns found")
+    raise CompositionError("no header row with Ticker and Asset Class columns found")
 
 
 def parse_date(text: str) -> date:
-    """Holdings date as written by iShares: 'Nov 27, 2026', '27.Nov.2026', '27/11/2026'…"""
+    """Holdings date as written by iShares: '26/Nov/2026', 'Nov 27, 2026', '27/11/2026'…"""
     s = text.strip().strip('"').replace("\xa0", " ")
     for de, en in _GERMAN_MONTHS.items():
         s = re.sub(rf"\b{de}\w*", en, s, flags=re.IGNORECASE)
-    for fmt in ("%b %d, %Y", "%d.%b.%Y", "%d. %b %Y", "%d %b %Y", "%d/%m/%Y", "%d.%m.%Y",
+    for fmt in ("%b %d, %Y", "%d/%b/%Y", "%d.%b.%Y", "%d. %b %Y", "%d %b %Y", "%d/%m/%Y", "%d.%m.%Y",
                 "%Y-%m-%d", "%B %d, %Y"):
         try:
             return datetime.strptime(s, fmt).date()
@@ -189,11 +190,28 @@ def parse_holdings(path: Path) -> tuple[date, pd.DataFrame]:
         if col not in df.columns:
             df[col] = ""
     df = df[df["asset_class"].str.strip().str.lower().isin(EQUITY_CLASSES)].copy()
-    df["isin"] = df["isin"].str.upper().str.replace(" ", "", regex=False)
+    df["isin"] = df["isin"].str.upper().str.replace(" ", "", regex=False).replace("", None)
     df["weight_pct"] = df["weight_pct"].map(parse_number)
     df["market_value"] = df["market_value"].map(parse_number)
     df = df[list(COLUMN_ALIASES)].reset_index(drop=True)
-    return as_of, df
+    return as_of, tidy(df)
+
+
+def tidy(df: pd.DataFrame) -> pd.DataFrame:
+    """Two clean-ups seen in the real export, counted in df.attrs for validate():
+    a security split over several identical lines (only value and weight differ) is
+    summed into one row; a zero-weight row without a ticker is dropped."""
+    blank = df["ticker"].fillna("").str.strip().isin({"", "-"})
+    zero = blank & (df["weight_pct"].fillna(0) == 0)
+    df = df[~zero]
+    keys = [c for c in df.columns if c not in ("market_value", "weight_pct")]
+    before = len(df)
+    df = (df.fillna({"isin": ""})
+          .groupby(keys, sort=False, as_index=False)[["market_value", "weight_pct"]]
+          .sum(min_count=1)[list(COLUMN_ALIASES)])
+    df["isin"] = df["isin"].replace("", None)
+    df.attrs = {"dropped_blank_zero": int(zero.sum()), "merged_lines": before - len(df)}
+    return df.reset_index(drop=True)
 
 
 # ── Validation (pure) ─────────────────────────────────────────────────────────
@@ -214,35 +232,44 @@ def isin_checksum_ok(isin: str) -> bool:
 
 
 def validate(df: pd.DataFrame, min_rows: int = MIN_ROWS, max_rows: int = MAX_ROWS,
-             weight_tolerance: float = WEIGHT_TOLERANCE) -> list[Issue]:
+             min_weight: float = MIN_WEIGHT, max_weight: float = MAX_WEIGHT) -> list[Issue]:
     """All issues found in the equity rows; blocking ones stop the load."""
     issues: list[Issue] = []
     n = len(df)
     if not min_rows <= n <= max_rows:
         issues.append(Issue(True, f"{n} equity rows, expected {min_rows}–{max_rows}"))
 
-    bad = [i for i in df["isin"] if not isin_checksum_ok(str(i))]
+    isins = df["isin"].dropna()
+    bad = [i for i in isins if not isin_checksum_ok(str(i))]
     if bad:
         issues.append(Issue(True, f"{len(bad)} invalid ISIN(s): {', '.join(map(str, bad[:10]))}"))
-    dupes = sorted(df.loc[df["isin"].duplicated(keep=False), "isin"].unique())
+    key = df[["ticker", "exchange"]]
+    dupes = sorted(key[key.duplicated(keep=False)].drop_duplicates()
+                   .apply(lambda r: f"{r.ticker}@{r.exchange}", axis=1))
     if dupes:
-        issues.append(Issue(True, f"duplicate ISIN(s): {', '.join(dupes[:10])}"))
+        issues.append(Issue(True, f"duplicate (ticker, exchange): {', '.join(dupes[:10])}"))
 
     weights = df["weight_pct"]
     if weights.isna().any():
         issues.append(Issue(True, f"{int(weights.isna().sum())} row(s) without a weight"))
     total = float(weights.sum(skipna=True))
-    if abs(total - 100.0) > weight_tolerance:
-        issues.append(Issue(True, f"weights sum to {total:.2f} %, expected 100 ± {weight_tolerance}"))
-    elif abs(total - 100.0) > 0.5:
-        issues.append(Issue(False, f"weights sum to {total:.2f} %"))
+    if not min_weight <= total <= max_weight:
+        issues.append(Issue(True, f"equity weights sum to {total:.2f} %, "
+                                  f"expected {min_weight}–{max_weight}"))
 
+    if df.attrs.get("merged_lines"):
+        issues.append(Issue(False, f"{df.attrs['merged_lines']} split line(s) merged into "
+                                   "one row per security"))
+    if df.attrs.get("dropped_blank_zero"):
+        issues.append(Issue(False, f"{df.attrs['dropped_blank_zero']} zero-weight row(s) "
+                                   "without a ticker dropped"))
     unknown = sorted(set(df["sector"]) - KNOWN_SECTORS)
     if unknown:
         issues.append(Issue(False, f"unknown sector label(s): {', '.join(map(str, unknown))}"))
-    empty_country = int((df["country"].str.strip() == "").sum())
-    if empty_country:
-        issues.append(Issue(True, f"{empty_country} row(s) with an empty country"))
+    for col, label in (("country", "Location"), ("exchange", "Exchange"), ("ticker", "Ticker")):
+        empty = int((df[col].fillna("").str.strip().isin({"", "-"})).sum())
+        if empty:
+            issues.append(Issue(True, f"{empty} row(s) with an empty {label}"))
     return issues
 
 
@@ -278,12 +305,13 @@ def make_pipeline(destination=None, pipelines_dir=None, pipeline_name: str = PIP
 
 
 def load(records: list[dict], pipeline):
-    """Merge on (as_of_date, isin): one version per as_of_date, reloads are idempotent."""
+    """Merge on (as_of_date, ticker, exchange): one version per as_of_date, reloads idempotent."""
     import dlt
 
     resource = dlt.resource(records, name=TABLE, write_disposition="merge",
-                            primary_key=("as_of_date", "isin"),
+                            primary_key=("as_of_date", "ticker", "exchange"),
                             columns={"as_of_date": {"data_type": "date"},
+                                     "isin": {"data_type": "text", "nullable": True},
                                      "weight_pct": {"data_type": "double"},
                                      "market_value": {"data_type": "double"}})
     return pipeline.run(resource)

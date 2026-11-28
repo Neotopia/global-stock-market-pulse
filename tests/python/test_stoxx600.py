@@ -24,13 +24,36 @@ def parsed():
 
 def test_parse_fixture(parsed):
     as_of, df = parsed
-    assert as_of == date(2026, 11, 27)
-    assert len(df) == 6  # cash row and footer dropped
+    assert as_of == date(2026, 11, 26)
+    assert len(df) == 6  # cash and futures rows dropped
     assert list(df.columns) == list(s.COLUMN_ALIASES)
     first = df.iloc[0]
-    assert (first["ticker"], first["isin"], first["sector"], first["country"]) == (
-        "AAA", "FR00000AAA13", "Financials", "France")
-    assert first.weight_pct == 25.5 and first.market_value == 1000.0
+    assert (first["ticker"], first["exchange"], first["sector"], first["country"]) == (
+        "AAA", "Nyse Euronext - Euronext Paris", "Financials", "France")
+    assert pd.isna(first["isin"])  # the iShares export has no ISIN column
+    assert first.weight_pct == 25.5 and first.market_value == 2_550_000.0
+
+
+def test_split_lines_merged_and_blank_zero_rows_dropped(tmp_path):
+    lines = FIXTURE.read_text().splitlines()
+    split = lines[4].replace('"2,000,000.00","20.00"', '"500,000.00","5.00"')
+    lines[4] = lines[4].replace('"2,000,000.00","20.00"', '"1,500,000.00","15.00"')
+    blank = lines[5].replace('"CCC"', '""').replace('"18.25"', '"0.00"')
+    p = tmp_path / "split.csv"
+    p.write_text("\n".join(lines + [split, blank]) + "\n")
+    _, df = s.parse_holdings(p)
+    assert len(df) == 6
+    bbb = df[df["ticker"] == "BBB"].iloc[0]
+    assert bbb.weight_pct == 20.0 and bbb.market_value == 2_000_000.0
+    msgs = [i.message for i in s.validate(df, **SMALL)]
+    assert any("1 split line" in m for m in msgs) and any("zero-weight" in m for m in msgs)
+    assert _blocking(df) == []
+
+
+def test_utf8_bom(tmp_path):
+    p = tmp_path / "bom.csv"
+    p.write_bytes(b"\xef\xbb\xbf" + FIXTURE.read_bytes())
+    assert s.parse_holdings(p)[0] == date(2026, 11, 26)
 
 
 def test_semicolon_german_layout(tmp_path):
@@ -38,8 +61,9 @@ def test_semicolon_german_layout(tmp_path):
     p.write_text(
         "iShares STOXX Europe 600 UCITS ETF (DE)\n"
         'Positionen per;"27.Nov.2026"\n\n'
-        "Emittententicker;Name;Sektor;Anlageklasse;Marktwert;Gewichtung (%);Standort;ISIN\n"
-        '"AAA";"ALPHA";"Financials";"Aktien";"1.234,50";"100,00";"Frankreich";"FR00000AAA13"\n',
+        "Emittententicker;Name;Sektor;Anlageklasse;Marktwert;Gewichtung (%);Standort;Börse;ISIN\n"
+        '"AAA";"ALPHA";"Financials";"Aktien";"1.234,50";"100,00";"Frankreich";"Xetra";'
+        '"FR00000AAA13"\n',
         encoding="utf-8")
     as_of, df = s.parse_holdings(p)
     assert as_of == date(2026, 11, 27)
@@ -49,8 +73,8 @@ def test_semicolon_german_layout(tmp_path):
 def test_xlsx(tmp_path):
     rows = [r.split(",") for r in [
         "Fund Holdings as of,2026-11-27", "",
-        "Ticker,Name,Sector,Asset Class,Weight (%),Location,ISIN",
-        "AAA,ALPHA,Financials,Equity,100,France,FR00000AAA13"]]
+        "Ticker,Name,Sector,Asset Class,Weight (%),Location,Exchange,ISIN",
+        "AAA,ALPHA,Financials,Equity,100,France,Xetra,FR00000AAA13"]]
     p = tmp_path / "h.xlsx"
     pd.DataFrame(rows).to_excel(p, header=False, index=False)
     as_of, df = s.parse_holdings(p)
@@ -66,7 +90,7 @@ def test_xml_disguised_as_xls_is_rejected(tmp_path):
 
 def test_missing_columns(tmp_path):
     p = tmp_path / "x.csv"
-    p.write_text('Fund Holdings as of,"Nov 27, 2026"\nTicker,ISIN\nAAA,FR00000AAA13\n')
+    p.write_text('Fund Holdings as of,"Nov 27, 2026"\nTicker,Asset Class\nAAA,Equity\n')
     with pytest.raises(s.CompositionError, match="missing columns"):
         s.parse_holdings(p)
 
@@ -79,7 +103,7 @@ def test_missing_as_of(tmp_path):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("Nov 27, 2026", date(2026, 11, 27)), ("27.Nov.2026", date(2026, 11, 27)),
+    ("26/Nov/2026", date(2026, 11, 26)), ("Nov 27, 2026", date(2026, 11, 27)), ("27.Nov.2026", date(2026, 11, 27)),
     ("27.Dez.2026", date(2026, 12, 27)), ("27/11/2026", date(2026, 11, 27)),
     ("2026-11-27", date(2026, 11, 27)),
 ])
@@ -129,32 +153,42 @@ def _blocking(df):
     return [i.message for i in s.validate(df, **SMALL) if i.blocking]
 
 
-def test_bad_and_duplicate_isin(parsed):
+def test_same_ticker_on_two_exchanges_is_fine_but_duplicate_key_blocks(parsed):
     df = parsed[1].copy()
+    assert _blocking(df) == []  # AAA on Paris and on Oslo
+    df.loc[5, "exchange"] = df.loc[0, "exchange"]
+    assert any("duplicate (ticker, exchange)" in m for m in _blocking(df))
+
+
+def test_isin_checked_only_when_present(parsed):
+    df = parsed[1].copy()
+    df.loc[0, "isin"] = "FR00000AAA13"
+    assert _blocking(df) == []
     df.loc[0, "isin"] = "FR00000AAA14"
-    df.loc[2, "isin"] = df.loc[1, "isin"]
-    msgs = _blocking(df)
-    assert any("invalid ISIN" in m for m in msgs) and any("duplicate ISIN" in m for m in msgs)
+    assert any("invalid ISIN" in m for m in _blocking(df))
 
 
 def test_weights(parsed):
     df = parsed[1].copy()
-    df.loc[0, "weight_pct"] = 20.0  # total 94.5
+    df.loc[0, "weight_pct"] = 20.0  # total 94.3
     assert any("weights sum" in m for m in _blocking(df))
-    df.loc[0, "weight_pct"] = 24.5  # total 99.0 → warning only
-    issues = s.validate(df, **SMALL)
-    assert issues and not any(i.blocking for i in issues)
+    df.loc[0, "weight_pct"] = 27.0  # total 101.3
+    assert any("weights sum" in m for m in _blocking(df))
+    df.loc[0, "weight_pct"] = 26.6  # total 100.9: futures/FX can push equities above 100
+    assert _blocking(df) == []
     df.loc[0, "weight_pct"] = None
     assert any("without a weight" in m for m in _blocking(df))
 
 
-def test_unknown_sector_warns_and_empty_country_blocks(parsed):
+def test_unknown_sector_warns_and_empty_location_exchange_block(parsed):
     df = parsed[1].copy()
     df.loc[0, "sector"] = "Space Mining"
     df.loc[1, "country"] = " "
+    df.loc[2, "exchange"] = "-"
     issues = s.validate(df, **SMALL)
     assert any(not i.blocking and "Space Mining" in i.message for i in issues)
-    assert any(i.blocking and "empty country" in i.message for i in issues)
+    assert any(i.blocking and "empty Location" in i.message for i in issues)
+    assert any(i.blocking and "empty Exchange" in i.message for i in issues)
 
 
 def test_check_raises_on_blocking(parsed):
@@ -177,7 +211,8 @@ def pipeline(tmp_path):
 def _rows(pipeline):
     with pipeline.sql_client() as c:
         return c.execute_sql(
-            f"select as_of_date, isin, weight_pct from {s.TABLE} order by as_of_date, isin")
+            f"select as_of_date, ticker, exchange, isin from {s.TABLE} "
+            "order by as_of_date, ticker, exchange")
 
 
 def test_versions_kept_and_reload_idempotent(pipeline, tmp_path):
@@ -186,11 +221,12 @@ def test_versions_kept_and_reload_idempotent(pipeline, tmp_path):
     assert len(_rows(pipeline)) == 6
 
     q2 = tmp_path / "q2.csv"
-    q2.write_text(FIXTURE.read_text().replace("Nov 27, 2026", "Feb 26, 2027"))
+    q2.write_text(FIXTURE.read_text().replace("26/Nov/2026", "26/Feb/2027"))
     s.run(q2, pipeline=pipeline, **SMALL)
     rows = _rows(pipeline)
     assert len(rows) == 12
-    assert {str(r[0]) for r in rows} == {"2026-11-27", "2027-02-26"}
+    assert {str(r[0]) for r in rows} == {"2026-11-26", "2027-02-26"}
+    assert all(r[3] is None for r in rows)
 
 
 def test_blocking_file_loads_nothing(pipeline):

@@ -1,19 +1,11 @@
-iShares STOXX Europe 600 UCITS ETF (DE) - FICTIONAL TEST FILE, NOT REAL HOLDINGS
-Fund Holdings as of,"Nov 27, 2026"
-Inception Date,"Jan 01, 2000"
-Shares Outstanding,"1,000,000.00"
-Stock,"-"
-Bond,"-"
-Cash,"-"
-Other,"-"
- 
-Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Shares,Price,Location,Exchange,Currency,FX Rate,Market Currency,ISIN
-"AAA","ALPHA FICTIVE SA","Financials","Equity","1,000.00","25.50","1,000.00","10.00","100.00","France","Euronext Paris","EUR","1.00","EUR","FR00000AAA13"
-"BBB","BRAVO DEMO AG","Industrials","Equity","1,000.00","20.00","1,000.00","10.00","100.00","Germany","Xetra","EUR","1.00","EUR","DE00000BBB21"
-"CCC","CHARLIE TEST NV","Information Technology","Equity","1,000.00","18.25","1,000.00","10.00","100.00","Netherlands","Euronext Amsterdam","EUR","1.00","EUR","NL00000CCC30"
-"DDD","DELTA SAMPLE PLC","Health Care","Equity","1,000.00","14.00","1,000.00","10.00","100.00","United Kingdom","London Stock Exchange","GBP","1.00","GBP","GB00000DDD40"
-"EEE","ECHO EXAMPLE AB","Consumer Staples","Equity","1,000.00","12.25","1,000.00","10.00","100.00","Sweden","Nasdaq Stockholm","SEK","1.00","SEK","SE00000EEE53"
-"FFF","FOXTROT MOCK SPA","Utilities","Equity","1,000.00","10.00","1,000.00","10.00","100.00","Italy","Borsa Italiana","EUR","1.00","EUR","IT00000FFF67"
-"EUR","EURO","Cash and/or Derivatives","Cash","50.00","0.30","50.00","50.00","100.00","European Union","-","EUR","1.00","EUR","-"
- 
-"Holdings subject to change. Fictional footer."
+Fund Holdings as of,"26/Nov/2026"
+
+Ticker,Name,Type,Sector,Asset Class,Market Value,Weight (%),Notional Value,Shares,Price,Location,Exchange,Market Currency
+"AAA","ALPHA FICTIVE SA","EQUITY","Financials","Equity","2,550,000.00","25.50","2,550,000.00","10,000.00","255.00","France","Nyse Euronext - Euronext Paris","EUR"
+"BBB","BRAVO DEMO AG","EQUITY","Industrials","Equity","2,000,000.00","20.00","2,000,000.00","20,000.00","100.00","Germany","Xetra","EUR"
+"CCC","CHARLIE TEST NV","EQUITY","Information Technology","Equity","1,825,000.00","18.25","1,825,000.00","5,000.00","365.00","Netherlands","Euronext Amsterdam","EUR"
+"DDD","DELTA SAMPLE PLC","EQUITY","Health Care","Equity","1,400,000.00","14.00","1,400,000.00","70,000.00","20.00","United Kingdom","London Stock Exchange","GBP"
+"EEE","ECHO EXAMPLE AB","EQUITY","Consumer Staples","Equity","1,225,000.00","12.25","1,225,000.00","12,250.00","100.00","Sweden","Nasdaq Omx Nordic","SEK"
+"AAA","ALPHA NORDIC FICTIVE ASA","EQUITY","Utilities","Equity","980,000.00","9.80","980,000.00","9,800.00","100.00","Norway","Oslo Bors Asa","NOK"
+"EUR","EUR CASH","CASH","Cash and/or Derivatives","Cash","20,000.00","0.20","20,000.00","20,000.00","100.00","European Union","-","EUR"
+"XYZ6","FICTIONAL INDEX FUT DEC26","FUTURE","Cash and/or Derivatives","Futures","0.00","0.00","50,000.00","1.00","50.00","Germany","Eurex Deutschland","EUR"
