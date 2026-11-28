@@ -1,0 +1,85 @@
+version: 2
+
+sources:
+  - name: pea_raw_fundamentals
+    schema: pea_raw
+    description: >
+      Weekly Yahoo fundamentals snapshot loaded by `ingest/yahoo_fundamentals.py`
+      (dlt, appended, never overwritten). Raw values stay in the private Neon
+      database only (decision G1: personal, non-commercial use).
+    tables:
+      - name: fundamentals_snapshot_raw
+        description: "One row per ticker and snapshot_date, raw Yahoo `Ticker.info` values."
+
+models:
+  - name: stg_fundamentals
+    description: >
+      Yahoo fundamentals, one row per ticker and snapshot_date, units cleaned.
+      Join on the last snapshot_date on or before the analysed date (no look-ahead).
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ticker, snapshot_date]
+    columns:
+      - name: ticker
+        tests: [not_null]
+      - name: snapshot_date
+        description: "UTC date of the snapshot: the values as known that day."
+        tests: [not_null]
+      - name: market_cap
+        description: "Market capitalisation in the listing currency."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, inclusive: false}
+              config: {severity: warn}
+      - name: trailing_pe
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 500}
+              config: {severity: warn}
+      - name: forward_pe
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: -100, max_value: 500}
+              config: {severity: warn}
+      - name: dividend_yield_raw
+        description: "dividendYield exactly as Yahoo sent it (percent or fraction)."
+      - name: dividend_yield_unit
+        description: "'percent' or 'fraction', detected per snapshot_date (median of positive values > 0.2 means percent)."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['percent', 'fraction']
+      - name: dividend_yield
+        description: "Dividend yield as a fraction (0.025 = 2.5 %). An estimate from Yahoo."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 0.25}
+              config: {severity: warn}
+      - name: profit_margins
+        description: "Net margin as a fraction."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: -2, max_value: 1}
+              config: {severity: warn}
+      - name: debt_to_equity_pct
+        description: "Debt / equity in percent as Yahoo gives it (80 = 0.8x)."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 2000}
+              config: {severity: warn}
+      - name: return_on_equity
+        description: "ROE as a fraction."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: -2, max_value: 2}
+              config: {severity: warn}
+      - name: yahoo_sector
+        description: "Sector as Yahoo names it (Morningstar classification)."
+      - name: yahoo_sector_gics
+        description: "Yahoo sector mapped onto the GICS names of the iShares composition."
+      - name: composition_sector
+        description: "Sector from the latest STOXX 600 composition (null for ETFs and non-members)."
+      - name: is_sector_divergent
+        description: "Composition and Yahoo sectors both known and different."
+        tests: [not_null]

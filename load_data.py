@@ -23,6 +23,11 @@ An additional, separate step loads long-term prices incrementally with dlt
   python3 load_data.py --dlt-prices [--with-europe] [--batch-size 50]
   python3 load_data.py --full-refresh TICKER    # reload 5 years for one ticker
 
+Weekly fundamentals snapshot (pea_raw.fundamentals_snapshot_raw, appended):
+
+  python3 load_data.py --fundamentals            # always runs
+  python3 load_data.py --fundamentals-if-due     # runs only on Monday (UTC)
+
 Run with: python3 load_data.py
 """
 from __future__ import annotations
@@ -30,7 +35,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from dateutil.relativedelta import relativedelta
@@ -39,6 +44,7 @@ from dotenv import load_dotenv
 from ingest.db import load_to_postgres, make_engine
 from ingest.finviz import get_analyst_buys, get_finviz_volatile, load_news_to_postgres
 from ingest.spdr import SEEDS_MAX_AGE, SEEDS_PATH, get_static_tickers, refresh_seeds_csv
+from ingest.yahoo_fundamentals import FundamentalsSettings, fundamentals_due, run_fundamentals
 from ingest.yahoo_prices import (
     INDICES,
     PricesSettings,
@@ -67,6 +73,7 @@ __all__ = [
     "INDICES", "SEEDS_MAX_AGE", "SEEDS_PATH", "assemble_tickers", "download_prices",
     "get_analyst_buys", "get_finviz_volatile", "get_static_tickers", "load_news_to_postgres",
     "load_to_postgres", "main", "refresh_seeds_csv", "cli", "run_dlt_prices",
+    "run_fundamentals",
 ]
 
 
@@ -134,6 +141,10 @@ def run_dlt_prices(include_europe: bool = False, full_refresh: str | None = None
     run_prices(tickers, settings=settings, full_refresh_ticker=full_refresh)
 
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
 def cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Load raw market data into PostgreSQL.")
     mode = parser.add_mutually_exclusive_group()
@@ -141,11 +152,20 @@ def cli(argv: list[str] | None = None) -> int:
                       help="run only the incremental dlt price load")
     mode.add_argument("--full-refresh", metavar="TICKER",
                       help="reload 5 years of dlt prices for one ticker")
+    mode.add_argument("--fundamentals", action="store_true",
+                      help="snapshot Yahoo fundamentals for dim_asset stocks and ETFs")
+    mode.add_argument("--fundamentals-if-due", action="store_true",
+                      help="same, but only on Monday (UTC): the first scheduled run of the week")
     parser.add_argument("--with-europe", action="store_true",
                         help="add scripts/feasibility/f1_tickers_europe.txt (off by default)")
     parser.add_argument("--batch-size", type=int, default=50)
     args = parser.parse_args(argv)
-    if args.dlt_prices or args.full_refresh:
+    if args.fundamentals or args.fundamentals_if_due:
+        if args.fundamentals_if_due and not fundamentals_due(_utc_now()):
+            logger.info("fundamentals: not Monday (UTC), snapshot skipped")
+            return 0
+        run_fundamentals(settings=FundamentalsSettings(batch_size=args.batch_size))
+    elif args.dlt_prices or args.full_refresh:
         run_dlt_prices(args.with_europe, args.full_refresh, args.batch_size)
     else:
         main()

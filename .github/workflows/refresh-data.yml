@@ -7,16 +7,24 @@ on:
   schedule:
     - cron: "30 22 * * 1,3"   # 22:30 UTC, Monday and Wednesday
   workflow_dispatch:
+    inputs:
+      fundamentals:
+        description: "Also snapshot Yahoo fundamentals (otherwise Monday runs only)"
+        type: boolean
+        default: false
 
 jobs:
   refresh:
     name: Load data + dbt run + dbt test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60   # +15 for the Monday fundamentals snapshot (~11 min)
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
     steps:
+      - name: Record job start (for the duration check)
+        run: echo "JOB_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -76,6 +84,29 @@ jobs:
         run: dbt test
 
       - name: Load long-term prices incrementally (dlt)
-        # Last, so a failure here (0 rows on a trading day) turns the run red
+        # After the US marts, so a failure here (0 rows on a trading day) turns the run red
         # without blocking the US marts above.
         run: python load_data.py --dlt-prices
+
+      - name: Load euro short-term rate (ECB)
+        if: ${{ !cancelled() }}
+        run: python -m ingest.ecb_estr
+
+      - name: Snapshot fundamentals (Monday UTC, or manual input)
+        # Weekly: the first scheduled run of the week (Monday) only. Runs even if
+        # the dlt price step failed, so a price issue does not skip the snapshot.
+        id: fundamentals
+        if: ${{ !cancelled() }}
+        run: python load_data.py ${{ inputs.fundamentals && '--fundamentals' || '--fundamentals-if-due' }}
+
+      - name: Build fundamentals models
+        if: ${{ !cancelled() && steps.fundamentals.outcome == 'success' }}
+        run: dbt build --select stg_fundamentals fundamentals_latest
+
+      - name: Check free-tier limits
+        # Last, always: reports Neon storage, run duration and compute hours.
+        if: always()
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+        run: python scripts/ops/check_limits.py
