@@ -1,0 +1,10 @@
+isin,pea_eligible,checked_on,note
+FR0000064578,false,2026-11-28,Covivio: French SIIC exempt from corporate income tax; to confirm on the Boursobank product page
+FR0010040865,false,2026-11-28,Gecina: French SIIC exempt from corporate income tax; to confirm on the Boursobank product page
+FR0000121964,false,2026-11-28,Klepierre: French SIIC exempt from corporate income tax; to confirm on the Boursobank product page
+FR0013326246,false,2026-11-28,Unibail-Rodamco-Westfield stapled units: French SIIC regime; to confirm on the Boursobank product page
+BE0003851681,false,2026-11-28,Aedifica: Belgian SIR/GVV taxed on a reduced base only; to confirm on the Boursobank product page
+BE0974349814,false,2026-11-28,Warehouses De Pauw: Belgian SIR/GVV taxed on a reduced base only; to confirm on the Boursobank product page
+ES0105025003,false,2026-11-28,Merlin Properties: Spanish SOCIMI taxed at 0 %; to confirm on the Boursobank product page
+DE000TUAG505,true,2026-11-28,TUI AG: GLEIF legal address DE but composition country United Kingdom (London line); to confirm on the Boursobank product page
+IE0002424939,true,2026-11-28,DCC plc: no LEI found; ISIN IE and Irish registered office but composition country United Kingdom; to confirm on the Boursobank product page

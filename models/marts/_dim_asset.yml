@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: dim_asset
+    description: >
+      Asset dimension for the PEA tool: indices (tickers seed), STOXX 600 stocks
+      (latest composition joined to stg_ticker_mapping) and PEA ETFs (etf_pea seed).
+      Stock rule: registered office in the EU/EEA, country taken from GLEIF legal
+      country, then ISIN prefix, then composition country; pea_overrides wins.
+      Ranks and compares, never recommends.
+    columns:
+      - name: ticker
+        description: "Yahoo Finance ticker."
+        tests: [not_null, unique]
+      - name: isin
+        description: "ISIN; null for indices and unmatched lines."
+        tests:
+          - unique:
+              config:
+                where: "isin is not null"
+      - name: asset_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['index', 'stock', 'etf']
+      - name: country
+        description: "Country named in the composition file (full English name)."
+      - name: legal_country
+        description: "GLEIF legal-address country (ISO alpha-2)."
+      - name: isin_country
+        description: "ISIN prefix (ISO alpha-2)."
+      - name: is_country_divergent
+        description: "True when the GLEIF legal country differs from the ISIN prefix; for data_quality."
+      - name: expense_ratio
+        description: "ETF ongoing charges as a decimal; null for stocks and indices."
+        tests:
+          - not_null:
+              config:
+                where: "asset_type = 'etf'"
+      - name: pea_eligible
+        tests: [not_null]
+      - name: pea_rule_source
+        description: "rule | override | etf_claim."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['rule', 'override', 'etf_claim']

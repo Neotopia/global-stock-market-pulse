@@ -1,0 +1,26 @@
+version: 2
+
+sources:
+  - name: pea_raw_mapping
+    schema: pea_raw
+    description: "Ticker/ISIN/LEI mapping loaded by ingest/ (L3a), kept apart from the pea_raw source file."
+    tables:
+      - name: ticker_mapping
+        description: "STOXX 600 composition key mapped to Yahoo ticker, ISIN (file|financedatabase|override) and GLEIF legal country."
+
+models:
+  - name: stg_ticker_mapping
+    description: "Typed view over pea_raw.ticker_mapping, key (as_of_date, source_ticker, exchange)."
+    columns:
+      - name: source_ticker
+        tests: [not_null]
+      - name: legal_country
+        description: "ISO alpha-2 country of the GLEIF legal address. Null when no LEI was found."
+      - name: isin_country
+        description: "ISO alpha-2 prefix of the ISIN."
+      - name: country_flag
+        description: "match | divergent | unknown: GLEIF legal country vs ISIN prefix."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['match', 'divergent', 'unknown']
