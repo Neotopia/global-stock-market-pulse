@@ -1,0 +1,14 @@
+version: 2
+
+models:
+  - name: fundamentals_latest
+    description: >
+      Latest Yahoo fundamentals snapshot per ticker (stocks, and ETFs where Yahoo
+      has data). Descriptive only, never advice. Columns as in stg_fundamentals.
+    columns:
+      - name: ticker
+        tests: [unique, not_null]
+      - name: snapshot_date
+        tests: [not_null]
+      - name: snapshot_age_days
+        description: "Days between the snapshot and today."
