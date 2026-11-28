@@ -1,17 +1,18 @@
 name: Refresh data
 
 # Reloads market data into Neon, then rebuilds dbt models and runs tests.
-# Runs every weekday after the US market close, and can be triggered manually.
+# Runs Monday and Wednesday after the US market close (decision 2026-11-26),
+# and can be triggered manually.
 on:
   schedule:
-    - cron: "30 22 * * 1-5"   # 22:30 UTC, Monday to Friday
+    - cron: "30 22 * * 1,3"   # 22:30 UTC, Monday and Wednesday
   workflow_dispatch:
 
 jobs:
   refresh:
     name: Load data + dbt run + dbt test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
@@ -73,3 +74,8 @@ jobs:
 
       - name: Test dbt models
         run: dbt test
+
+      - name: Load long-term prices incrementally (dlt)
+        # Last, so a failure here (0 rows on a trading day) turns the run red
+        # without blocking the US marts above.
+        run: python load_data.py --dlt-prices

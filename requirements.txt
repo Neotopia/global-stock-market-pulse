@@ -6,17 +6,22 @@ openpyxl
 
 # Data manipulation
 pandas
-python-dateutil
+# dlt pulls python-dateutil 4.x, which dbt-common and metricflow reject
+python-dateutil>=2.9,<2.10
 
 # Database
 sqlalchemy
 psycopg2-binary
+# Incremental loads (Apache 2.0; licence cleared). Credentials: DATABASE_URL or
+# the git-ignored .dlt/secrets.toml
+dlt[postgres]==1.32.0
 
 # Environment
 python-dotenv
 
 # Tests
 pytest==8.4.2
+duckdb==1.5.6   # local dlt destination for the end-to-end test only
 
 # dbt
 dbt-core==1.12.7

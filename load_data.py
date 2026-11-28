@@ -17,11 +17,19 @@ Output tables in PostgreSQL:
 
 Orchestrator only: per-source code lives in the ingest/ package.
 
+An additional, separate step loads long-term prices incrementally with dlt
+(prices_daily_raw, corporate_actions_raw, ingestion_state in dataset pea_raw):
+
+  python3 load_data.py --dlt-prices [--with-europe] [--batch-size 50]
+  python3 load_data.py --full-refresh TICKER    # reload 5 years for one ticker
+
 Run with: python3 load_data.py
 """
 from __future__ import annotations
 
+import argparse
 import logging
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -31,7 +39,13 @@ from dotenv import load_dotenv
 from ingest.db import load_to_postgres, make_engine
 from ingest.finviz import get_analyst_buys, get_finviz_volatile, load_news_to_postgres
 from ingest.spdr import SEEDS_MAX_AGE, SEEDS_PATH, get_static_tickers, refresh_seeds_csv
-from ingest.yahoo_prices import INDICES, download_prices
+from ingest.yahoo_prices import (
+    INDICES,
+    PricesSettings,
+    build_universe,
+    download_prices,
+    run_prices,
+)
 
 load_dotenv()  # Load DATABASE_URL from .env (never committed — see .gitignore)
 
@@ -52,7 +66,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "INDICES", "SEEDS_MAX_AGE", "SEEDS_PATH", "assemble_tickers", "download_prices",
     "get_analyst_buys", "get_finviz_volatile", "get_static_tickers", "load_news_to_postgres",
-    "load_to_postgres", "main", "refresh_seeds_csv",
+    "load_to_postgres", "main", "refresh_seeds_csv", "cli", "run_dlt_prices",
 ]
 
 
@@ -109,5 +123,34 @@ def main() -> None:
         load_news_to_postgres(finviz_tickers, engine)
 
 
+# ── dlt incremental prices (additional step) ─────────────────────────────────
+
+def run_dlt_prices(include_europe: bool = False, full_refresh: str | None = None,
+                   batch_size: int = 50) -> None:
+    """Incremental dlt load on the stable universe (SPDR seeds + indices, plus the
+    F1 European list behind a flag). Finviz picks change daily, so they stay out."""
+    settings = PricesSettings(batch_size=batch_size)
+    tickers = [] if full_refresh else build_universe(get_static_tickers() + INDICES, include_europe)
+    run_prices(tickers, settings=settings, full_refresh_ticker=full_refresh)
+
+
+def cli(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Load raw market data into PostgreSQL.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dlt-prices", action="store_true",
+                      help="run only the incremental dlt price load")
+    mode.add_argument("--full-refresh", metavar="TICKER",
+                      help="reload 5 years of dlt prices for one ticker")
+    parser.add_argument("--with-europe", action="store_true",
+                        help="add scripts/feasibility/f1_tickers_europe.txt (off by default)")
+    parser.add_argument("--batch-size", type=int, default=50)
+    args = parser.parse_args(argv)
+    if args.dlt_prices or args.full_refresh:
+        run_dlt_prices(args.with_europe, args.full_refresh, args.batch_size)
+    else:
+        main()
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(cli())
