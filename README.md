@@ -37,8 +37,9 @@ Returns are close-to-close, not averages of daily closes.
 
 ## Dashboard
 
-![Global Markets tab](docs/screenshots/dashboard_global_markets.png)
-![US Markets tab](docs/screenshots/dashboard_us_markets.png)
+Metabase runs locally on the private Neon database. Screenshots are not
+published: they would show Yahoo Finance values, which may not be
+redistributed.
 
 ## Volume spikes: a hypothesis, tested
 

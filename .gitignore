@@ -45,3 +45,9 @@ docs/roadmap.md
 docs/data_sources.md
 docs/data_governance.md
 CLAUDE.md
+
+# SSGA holdings may not be redistributed (gate G5): regenerated locally by load_data.py
+seeds/tickers.csv
+
+# Dashboard screenshots show third-party values (gate G1): kept locally only
+docs/screenshots/*.png
