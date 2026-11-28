@@ -1,0 +1,19 @@
+iShares STOXX Europe 600 UCITS ETF (DE) - FICTIONAL TEST FILE, NOT REAL HOLDINGS
+Fund Holdings as of,"Nov 27, 2026"
+Inception Date,"Jan 01, 2000"
+Shares Outstanding,"1,000,000.00"
+Stock,"-"
+Bond,"-"
+Cash,"-"
+Other,"-"
+ 
+Ticker,Name,Sector,Asset Class,Market Value,Weight (%),Notional Value,Shares,Price,Location,Exchange,Currency,FX Rate,Market Currency,ISIN
+"AAA","ALPHA FICTIVE SA","Financials","Equity","1,000.00","25.50","1,000.00","10.00","100.00","France","Euronext Paris","EUR","1.00","EUR","FR00000AAA13"
+"BBB","BRAVO DEMO AG","Industrials","Equity","1,000.00","20.00","1,000.00","10.00","100.00","Germany","Xetra","EUR","1.00","EUR","DE00000BBB21"
+"CCC","CHARLIE TEST NV","Information Technology","Equity","1,000.00","18.25","1,000.00","10.00","100.00","Netherlands","Euronext Amsterdam","EUR","1.00","EUR","NL00000CCC30"
+"DDD","DELTA SAMPLE PLC","Health Care","Equity","1,000.00","14.00","1,000.00","10.00","100.00","United Kingdom","London Stock Exchange","GBP","1.00","GBP","GB00000DDD40"
+"EEE","ECHO EXAMPLE AB","Consumer Staples","Equity","1,000.00","12.25","1,000.00","10.00","100.00","Sweden","Nasdaq Stockholm","SEK","1.00","SEK","SE00000EEE53"
+"FFF","FOXTROT MOCK SPA","Utilities","Equity","1,000.00","10.00","1,000.00","10.00","100.00","Italy","Borsa Italiana","EUR","1.00","EUR","IT00000FFF67"
+"EUR","EURO","Cash and/or Derivatives","Cash","50.00","0.30","50.00","50.00","100.00","European Union","-","EUR","1.00","EUR","-"
+ 
+"Holdings subject to change. Fictional footer."
