@@ -59,6 +59,7 @@ Requires Python 3.9+ and a PostgreSQL database (a free [Neon](https://neon.tech)
 pip install -r requirements.txt
 cp .env.example .env          # set DATABASE_URL
 python3 load_data.py          # rolling 2-year window
+python3 load_data.py --dlt-prices   # incremental long-term prices (dlt, dataset pea_raw)
 dbt deps && dbt seed
 dbt run --exclude backtest_summary
 python3 backtest.py
@@ -67,7 +68,11 @@ dbt run --select backtest_summary && dbt test
 
 dbt reads `~/.dbt/profiles.yml` (profile `analytics_mvp`). The scheduled
 [refresh workflow](.github/workflows/refresh-data.yml) runs the same steps
-with a `DATABASE_URL` repository secret.
+with a `DATABASE_URL` repository secret, on Monday and Wednesday at 22:30 UTC.
+
+The dlt step reads `DATABASE_URL`, or else `.dlt/secrets.toml`
+(`[destination.postgres.credentials]`). Like `.env`, that file holds a
+password and is git-ignored: never commit it.
 
 ## Next steps
 
