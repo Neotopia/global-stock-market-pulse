@@ -6,9 +6,10 @@ the baseline file: never row values (third-party data, public repository).
 
 Comparison modes, stored per mart in the baseline file:
 
-- ``cutoff``: rows whose date column is on or before the cut-off (or, for
-  monthly marts, whose month is strictly before the cut-off month) are
-  counted and checksummed. Rows up to the cut-off never depend on later data.
+- ``cutoff``: rows whose date column lies in the closed window
+  [window_start, cutoff] (for monthly marts, whole months inside it) are
+  counted and checksummed. Rows in the window never depend on later data,
+  and the window starts well inside the rolling 2-year price retention.
 - ``full``: the whole mart is counted and checksummed (no date dependency).
 - ``count``: the mart depends on the current date (rolling 7-day window or
   latest close); only its row count is compared.
@@ -19,7 +20,7 @@ Comparison modes, stored per mart in the baseline file:
 The source tables the marts are built from are fingerprinted the same way.
 Prices are fully reloaded with ``auto_adjust=True`` on every refresh, so a
 refresh legitimately changes historical values: when a source fingerprint
-differs, the mart differences are reported as "source changed", not as a
+differs inside the window, the mart differences are reported as "source changed", not as a
 regression, and the baseline has to be regenerated on the new data.
 
 Usage (read-only queries; needs DATABASE_URL in the environment or .env):
@@ -51,7 +52,11 @@ MART_SPECS: Dict[str, Dict[str, Any]] = {
     "daily_returns": {"mode": "cutoff", "date_column": "date"},
     "index_monthly_close": {"mode": "cutoff", "date_column": "month", "monthly": True},
     "whale_signals_history": {"mode": "cutoff", "date_column": "date"},
-    "backtest_summary": {"mode": "full"},
+    "backtest_summary": {
+        "mode": "count",
+        "reason": "aggregates every backtest trade since the start of the rolling "
+        "2-year price window, so its values move at each refresh",
+    },
     "index_performance": {
         "mode": "count",
         "reason": "latest close and YTD anchor depend on CURRENT_DATE",
@@ -72,8 +77,13 @@ MART_SPECS: Dict[str, Dict[str, Any]] = {
 # Source tables fingerprinted alongside the marts (see module docstring).
 SOURCE_SPECS: Dict[str, Dict[str, Any]] = {
     "stock_prices_raw": {"mode": "cutoff", "date_column": "Date"},
-    "backtest_whale_signals": {"mode": "full"},
+    "backtest_whale_signals": {"mode": "cutoff", "date_column": "signal_date"},
 }
+
+# The window starts this many days before the cut-off. Prices keep a rolling
+# 2-year window, so rows older than that are deleted at each refresh; a start
+# well inside the retention keeps the window valid for about 20 months.
+WINDOW_DAYS = 90
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -89,14 +99,28 @@ def parse_cutoff(value: str) -> dt.date:
     return dt.date.fromisoformat(value)
 
 
-def build_where(spec: Dict[str, Any], cutoff: dt.date) -> str:
-    """WHERE clause restricting a table to rows that are final at the cut-off."""
+def window_start(cutoff: dt.date, days: int = WINDOW_DAYS) -> dt.date:
+    return cutoff - dt.timedelta(days=days)
+
+
+def build_where(spec: Dict[str, Any], cutoff: dt.date, start: dt.date) -> str:
+    """WHERE clause restricting a table to the closed window [start, cutoff].
+
+    Monthly marts keep the months that start on or after the month of
+    ``start`` and end before the month of the cut-off.
+    """
     if spec["mode"] != "cutoff":
         return ""
+    if start > cutoff:
+        raise ValueError("window start is after the cut-off")
     column = quote_ident(spec["date_column"])
+    lo, hi = start.isoformat(), cutoff.isoformat()
     if spec.get("monthly"):
-        return f"WHERE {column}::date < DATE_TRUNC('month', DATE '{cutoff.isoformat()}')::date"
-    return f"WHERE {column}::date <= DATE '{cutoff.isoformat()}'"
+        return (
+            f"WHERE {column}::date >= DATE_TRUNC('month', DATE '{lo}')::date "
+            f"AND {column}::date < DATE_TRUNC('month', DATE '{hi}')::date"
+        )
+    return f"WHERE {column}::date BETWEEN DATE '{lo}' AND DATE '{hi}'"
 
 
 def build_checksum_sql(table: str, columns: List[str], where: str = "") -> str:
@@ -155,8 +179,9 @@ def compare(expected: Dict[str, Any], actual: Dict[str, Any]) -> Dict[str, List[
     Messages name the table and the field that differs, never values.
     """
     result: Dict[str, List[str]] = {"sources": [], "marts": []}
-    if expected.get("cutoff") != actual.get("cutoff"):
-        result["marts"].append("cut-off date differs between the two baselines")
+    for key in ("cutoff", "window_start"):
+        if expected.get(key) != actual.get(key):
+            result["marts"].append(f"{key} differs between the two baselines")
     for group in ("sources", "marts"):
         exp_tables = expected.get(group, {})
         act_tables = actual.get(group, {})
@@ -208,6 +233,7 @@ def measure_table(
     table: str,
     spec: Dict[str, Any],
     cutoff: dt.date,
+    start: dt.date,
     columns: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Measure one table according to its spec. ``columns`` defaults to all."""
@@ -216,7 +242,7 @@ def measure_table(
     entry["columns"] = columns
     mode = spec["mode"]
     if mode in ("cutoff", "full"):
-        row = _scalar_row(conn, build_checksum_sql(table, columns, build_where(spec, cutoff)))
+        row = _scalar_row(conn, build_checksum_sql(table, columns, build_where(spec, cutoff, start)))
         entry["row_count"] = int(row[0])
         entry["checksum"] = str(row[1])
     elif mode == "count":
@@ -229,16 +255,21 @@ def measure_table(
     return entry
 
 
-def measure(conn: Any, cutoff: dt.date, previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def measure(
+    conn: Any, cutoff: dt.date, start: dt.date, previous: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Measure every source and mart. Reuses the column lists of ``previous``
     so columns added later by a refactor do not count as a difference."""
     previous = previous or {}
-    result: Dict[str, Any] = {"cutoff": cutoff.isoformat(), "schema": SCHEMA}
+    result: Dict[str, Any] = {
+        "cutoff": cutoff.isoformat(),
+        "window_start": start.isoformat(),
+        "schema": SCHEMA,
+    }
     for group, specs in (("sources", SOURCE_SPECS), ("marts", MART_SPECS)):
         result[group] = {}
         for name, spec in specs.items():
             prev_cols = previous.get(group, {}).get(name, {}).get("columns")
-            result[group][name] = measure_table(conn, name, spec, cutoff, prev_cols)
+            result[group][name] = measure_table(conn, name, spec, cutoff, start, prev_cols)
     return result
 
 
@@ -270,10 +301,13 @@ def write_baseline(data: Dict[str, Any], path: Path = BASELINE_PATH) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--cutoff", required=True, type=parse_cutoff, help="YYYY-MM-DD")
+    parser.add_argument(
+        "--window-days", type=int, default=WINDOW_DAYS, help="days before the cut-off"
+    )
     parser.add_argument("--output", type=Path, default=BASELINE_PATH)
     args = parser.parse_args(argv)
     with connect() as conn:
-        data = measure(conn, args.cutoff)
+        data = measure(conn, args.cutoff, window_start(args.cutoff, args.window_days))
     data["generated_on"] = dt.date.today().isoformat()
     write_baseline(data, args.output)
     # Counts only: no values, no connection details.

@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "baseline"))
 import us_marts_baseline as b  # noqa: E402
 
 CUTOFF = dt.date(2026, 10, 31)
+START = dt.date(2026, 8, 2)
 
 
 # ── Pure logic ────────────────────────────────────────────────────────────────
@@ -38,18 +39,30 @@ def test_combine_hashes_detects_changes_and_duplicates():
 
 
 def test_where_daily_cutoff():
-    where = b.build_where({"mode": "cutoff", "date_column": "date"}, CUTOFF)
-    assert where == "WHERE \"date\"::date <= DATE '2026-10-31'"
+    where = b.build_where({"mode": "cutoff", "date_column": "date"}, CUTOFF, START)
+    assert where == "WHERE \"date\"::date BETWEEN DATE '2026-08-02' AND DATE '2026-10-31'"
+
+
+def test_window_start_is_inside_retention():
+    assert b.window_start(CUTOFF) == START
+    assert b.WINDOW_DAYS < 365
+
+
+def test_where_rejects_inverted_window():
+    with pytest.raises(ValueError):
+        b.build_where({"mode": "cutoff", "date_column": "date"}, START, CUTOFF)
 
 
 def test_where_monthly_excludes_cutoff_month():
     spec = {"mode": "cutoff", "date_column": "month", "monthly": True}
-    assert "< DATE_TRUNC('month', DATE '2026-10-31')" in b.build_where(spec, CUTOFF)
+    where = b.build_where(spec, CUTOFF, START)
+    assert ">= DATE_TRUNC('month', DATE '2026-08-02')" in where
+    assert "< DATE_TRUNC('month', DATE '2026-10-31')" in where
 
 
 def test_where_empty_outside_cutoff_mode():
-    assert b.build_where({"mode": "full"}, CUTOFF) == ""
-    assert b.build_where({"mode": "count"}, CUTOFF) == ""
+    assert b.build_where({"mode": "full"}, CUTOFF, START) == ""
+    assert b.build_where({"mode": "count"}, CUTOFF, START) == ""
 
 
 def test_checksum_sql_quotes_columns_and_table():
@@ -86,6 +99,7 @@ def test_every_mart_of_the_spec_is_covered():
 def _baseline():
     return {
         "cutoff": "2026-10-31",
+        "window_start": "2026-08-02",
         "sources": {"raw": {"mode": "full", "row_count": 10, "checksum": "1"}},
         "marts": {
             "a": {"mode": "cutoff", "row_count": 5, "checksum": "42"},
@@ -170,7 +184,12 @@ def test_sql_checksum_matches_python_mirror():
 def test_us_marts_match_baseline():
     expected = b.load_baseline()
     with b.connect() as conn:
-        actual = b.measure(conn, dt.date.fromisoformat(expected["cutoff"]), previous=expected)
+        actual = b.measure(
+            conn,
+            dt.date.fromisoformat(expected["cutoff"]),
+            dt.date.fromisoformat(expected["window_start"]),
+            previous=expected,
+        )
     diff = b.compare(expected, actual)
     if diff["sources"]:
         pytest.skip(
