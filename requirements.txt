@@ -3,6 +3,8 @@ yfinance
 finvizfinance
 requests
 openpyxl
+# ISIN and listing reference for the ticker mapping (MIT)
+financedatabase==2.5.2
 
 # Data manipulation
 pandas
