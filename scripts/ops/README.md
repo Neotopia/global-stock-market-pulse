@@ -1,0 +1,38 @@
+# Operations scripts
+
+## `check_limits.py`: free-tier usage after each refresh
+
+Run as the last step of `refresh-data.yml`. Writes a table to the job summary
+and raises annotations; thresholds live in the constants block at the top.
+
+| Check | Warning | Fails the run |
+|---|---|---|
+| Neon storage (`pg_database_size`, 0.5 GB free tier) | 70 % | 90 % |
+| Run duration (from `JOB_STARTED_AT` or `--duration-minutes`) | > 20 min | never |
+| Neon compute hours (needs `NEON_API_KEY` + `NEON_PROJECT_ID`) | 70 % | never |
+
+The compute-hours check is skipped with a notice while the two Neon secrets
+are absent. Output never contains the connection string, hostname or rows.
+
+Locally: `python scripts/ops/check_limits.py` (reads `DATABASE_URL` from `.env`).
+
+## `readonly_role.sql`: the read-only role
+
+One role, `pulse_readonly`, for everything that only reads (Metabase, agent,
+MCP server, demo). It gets `SELECT` on `public`, `public_staging` and
+`pea_raw`, now and for future tables; nothing else. The script is idempotent.
+
+The author applies it, once, and again whenever a schema is added:
+
+1. Run the script as the owner role (the one in `DATABASE_URL`, which creates
+   the tables), so the default privileges cover future tables:
+   `psql "$DATABASE_URL" -f scripts/ops/readonly_role.sql`
+2. Allow login and set a password (kept out of the repo and of shell history),
+   in the Neon console or with `\password pulse_readonly` in `psql`, then
+   `ALTER ROLE pulse_readonly LOGIN;`.
+3. Store the read-only connection string only where a reader needs it
+   (Metabase settings, a local `.env`), never in the repo.
+4. Check: connected as `pulse_readonly`, a `SELECT` works and
+   `CREATE TABLE public.t (x int);` fails with "permission denied".
+
+A new private schema needs no action: it stays invisible to this role.

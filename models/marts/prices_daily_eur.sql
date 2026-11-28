@@ -1,0 +1,89 @@
+-- Adjusted daily prices of every dim_asset line, in the listing currency and in EUR.
+-- FX: Yahoo EURXXX=X = XXX per 1 EUR, so price_eur = price_local / rate. The rate of
+-- the same date is used, else the last known one up to 5 calendar days back (FX
+-- holidays), else null. London lines quoted in pence: dim_asset says GBP (iShares)
+-- but Yahoo quotes .L stocks in GBp, so GBP + '.L' (or an explicit GBp/GBX) is
+-- divided by 100. Indices have no currency and stay unconverted.
+-- Risk-free rate: €STR carried forward up to 5 days, else 0 % with rf_is_fallback.
+{{ config(indexes=[{'columns': ['ticker', 'price_date'], 'unique': true}]) }}
+
+with assets as (
+    select
+        ticker,
+        asset_type,
+        currency,
+        case
+            when currency in ('GBp', 'GBX')                  then 'GBp'
+            when currency = 'GBP' and ticker like '%.L'      then 'GBp'
+            else currency
+        end                                                 as quote_unit
+    from {{ ref('dim_asset') }}
+),
+
+prices as (
+    select
+        p.ticker, p.price_date, p.adj_close, a.asset_type, a.currency, a.quote_unit,
+        case when a.quote_unit = 'GBp' then 'GBP' else a.quote_unit end as fx_currency,
+        case when a.quote_unit = 'GBp' then 100 else 1 end              as unit_divisor
+    from {{ ref('stg_prices_daily') }} p
+    join assets a on a.ticker = p.ticker
+),
+
+-- each published rate, valid from its date until the next one, at most 5 days on
+fx_valid as (
+    select
+        currency, rate_date, rate,
+        least(
+            coalesce(lead(rate_date) over (partition by currency order by rate_date) - 1,
+                     rate_date + 5),
+            rate_date + 5
+        )                                                   as valid_until
+    from {{ ref('stg_fx_rates') }}
+),
+
+fx_daily as (
+    select f.currency, d::date as day, f.rate, f.rate_date
+    from fx_valid f
+    cross join lateral generate_series(f.rate_date, f.valid_until, interval '1 day') d
+),
+
+estr_valid as (
+    select
+        rate_date, rate_pct, daily_rate,
+        least(coalesce(lead(rate_date) over (order by rate_date) - 1, rate_date + 5),
+              rate_date + 5)                                as valid_until
+    from {{ ref('stg_estr') }}
+),
+
+estr_daily as (
+    select d::date as day, e.rate_pct, e.daily_rate
+    from estr_valid e
+    cross join lateral generate_series(e.rate_date, e.valid_until, interval '1 day') d
+)
+
+select
+    p.ticker,
+    p.price_date,
+    p.asset_type,
+    p.currency,
+    p.quote_unit,
+    p.adj_close                                             as adj_close_local,
+    case when p.fx_currency = 'EUR' then 1 else fx.rate end as fx_rate,
+    case when p.fx_currency = 'EUR' then p.price_date else fx.rate_date end as fx_rate_date,
+    case
+        when p.fx_currency = 'EUR' then p.adj_close
+        else p.adj_close / p.unit_divisor / fx.rate
+    end::double precision                                   as adj_close_eur,
+    case
+        when p.currency is null      then 'not_applicable'
+        when p.adj_close is null     then 'no_local_price'
+        when p.fx_currency = 'EUR'   then 'eur'
+        when fx.rate is null         then 'fx_missing'
+        else 'converted'
+    end                                                     as conversion_status,
+    e.rate_pct                                              as estr_rate_pct,
+    coalesce(e.daily_rate, 0)                               as rf_daily_rate,
+    e.daily_rate is null                                    as rf_is_fallback
+from prices p
+left join fx_daily fx on fx.currency = p.fx_currency and fx.day = p.price_date
+left join estr_daily e on e.day = p.price_date

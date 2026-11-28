@@ -35,3 +35,12 @@ sources:
           STOXX Europe 600 composition from the hand-downloaded iShares export, one
           version per as_of_date. The file has no ISIN column: isin is null here and
           the ISIN/ticker mapping lives in a separate ticker_mapping table (L3a).
+      - name: estr_daily_raw
+        description: >
+          Euro short-term rate from the ECB Data Portal (series EST.B.EU000A2X2A25.WT,
+          percent per year), one row per publication date, merged on date by
+          `python -m ingest.ecb_estr`.
+        columns:
+          - name: date
+          - name: rate_pct
+          - name: series_key

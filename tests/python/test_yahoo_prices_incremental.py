@@ -11,6 +11,7 @@ from ingest.batching import RateLimiter
 from ingest.state import TickerState
 from ingest.yahoo_prices import (
     RunReport,
+    FX_TICKERS,
     build_universe,
     collect_batch,
     frame_to_rows,
@@ -106,12 +107,19 @@ def test_zero_rows_allowed_when_nothing_requested_or_weekend():
 def test_universe_europe_off_by_default(tmp_path):
     f = tmp_path / "eu.txt"
     f.write_text("# comment\nAIR.PA\n\nAAPL\n")
-    assert build_universe(["AAPL", "^GSPC", "AAPL"], europe_path=f) == ["AAPL", "^GSPC"]
-    assert build_universe(["AAPL"], True, f) == ["AAPL", "AIR.PA"]
+    assert build_universe(["AAPL", "^GSPC", "AAPL"], europe_path=f) == ["AAPL", "^GSPC", *FX_TICKERS]
+    assert build_universe(["AAPL"], True, f) == ["AAPL", *FX_TICKERS, "AIR.PA"]
 
 
 def test_default_europe_list_has_650_tickers():
-    assert len(build_universe([], include_europe=True)) == 650
+    assert len(build_universe([], include_europe=True)) == 650 + len(FX_TICKERS)
+
+
+def test_fx_rates_always_in_universe_and_not_duplicated():
+    assert FX_TICKERS == ["EURUSD=X", "EURGBP=X", "EURCHF=X", "EURSEK=X",
+                          "EURDKK=X", "EURNOK=X", "EURPLN=X"]
+    assert build_universe([]) == FX_TICKERS
+    assert build_universe(["EURUSD=X", "AAPL"]).count("EURUSD=X") == 1
 
 
 # ── frame to rows ─────────────────────────────────────────────────────────────
