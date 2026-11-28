@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: stg_fx_rates
+    description: >
+      Daily EUR cross rates from Yahoo (EURUSD=X, EURGBP=X, EURCHF=X, EURSEK=X,
+      EURDKK=X, EURNOK=X, EURPLN=X), one row per currency and date.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [currency, rate_date]
+    columns:
+      - name: currency
+        description: "ISO code of the quoted currency (USD, GBP, ...)."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN']
+      - name: rate_date
+        tests: [not_null]
+      - name: rate
+        description: "Units of `currency` per 1 EUR (Yahoo close)."
+        tests: [not_null]
+
+  - name: stg_estr
+    description: >
+      Euro short-term rate (€STR) from the ECB, one row per publication date
+      (TARGET2 business days, since 2019-10-01).
+    columns:
+      - name: rate_date
+        tests: [not_null, unique]
+      - name: rate_pct
+        description: "Annual rate in percent, as published (can be negative)."
+        tests: [not_null]
+      - name: rate_annual
+        description: "Annual rate as a fraction (rate_pct / 100)."
+      - name: daily_rate
+        description: "Interest for one calendar day as a fraction, ACT/360 (rate_pct / 100 / 360)."
