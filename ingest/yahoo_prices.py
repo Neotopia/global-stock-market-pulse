@@ -27,6 +27,10 @@ from ingest.state import (
 # downloaded exactly like equities.
 INDICES = ["^GSPC", "^FCHI", "^FTSE", "^N225", "^BSESN"]
 
+# Daily EUR cross rates for converting non-EUR prices (S14). Yahoo quotes
+# `EURXXX=X` as units of XXX per 1 EUR, so price_eur = price_local / rate.
+FX_TICKERS = ["EURUSD=X", "EURGBP=X", "EURCHF=X", "EURSEK=X", "EURDKK=X", "EURNOK=X", "EURPLN=X"]
+
 
 def to_long(df: pd.DataFrame) -> pd.DataFrame:
     """Reshape yfinance's wide (metric × ticker) frame to one row per (date, ticker)."""
@@ -100,9 +104,10 @@ def read_ticker_file(path: Path) -> list[str]:
 
 def build_universe(base: Iterable[str], include_europe: bool = False,
                    europe_path: Path = EUROPE_TICKERS_PATH) -> list[str]:
-    """Tickers for the dlt load, deduplicated in order. The STOXX 600 list
-    replaces the F1 European list in a later lot."""
-    tickers = list(base) + (read_ticker_file(europe_path) if include_europe else [])
+    """Tickers for the dlt load, deduplicated in order. The FX rates are always
+    included, whatever `include_europe` says. The STOXX 600 list replaces the
+    F1 European list in a later lot."""
+    tickers = list(base) + FX_TICKERS + (read_ticker_file(europe_path) if include_europe else [])
     return list(dict.fromkeys(tickers))
 
 
