@@ -65,7 +65,7 @@ def test_storage_connection_error_hides_details(monkeypatch):
 def test_main_writes_summary_without_secrets(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cl, "check_storage",
                         lambda url: cl.Check("Neon storage", "100.0 MB / 512 MB (19.5 %)", cl.OK))
-    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@host.example/db")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@host.example/db")  # pragma: allowlist secret
     monkeypatch.delenv("NEON_API_KEY", raising=False)
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
