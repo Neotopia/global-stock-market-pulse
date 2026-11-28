@@ -1,9 +1,8 @@
 {
   "cutoff": "2026-10-31",
-  "generated_on": "2026-11-26",
+  "generated_on": "2026-11-28",
   "marts": {
     "backtest_summary": {
-      "checksum": "1132640942236964779",
       "columns": [
         "hold_days",
         "trade_count",
@@ -14,11 +13,12 @@
         "worst_return_pct",
         "avg_alpha_pct"
       ],
-      "mode": "full",
+      "mode": "count",
+      "reason": "aggregates every backtest trade since the start of the rolling 2-year price window, so its values move at each refresh",
       "row_count": 3
     },
     "daily_returns": {
-      "checksum": "8313123270196393502127",
+      "checksum": "1119838268328637544494",
       "columns": [
         "date",
         "ticker",
@@ -28,10 +28,10 @@
       ],
       "date_column": "date",
       "mode": "cutoff",
-      "row_count": 14484
+      "row_count": 1915
     },
     "index_monthly_close": {
-      "checksum": "60468808625035476128",
+      "checksum": "4894072547728209890",
       "columns": [
         "ticker",
         "name",
@@ -45,7 +45,7 @@
       "date_column": "month",
       "mode": "cutoff",
       "monthly": true,
-      "row_count": 115
+      "row_count": 10
     },
     "index_performance": {
       "columns": [
@@ -109,7 +109,7 @@
       "reference": "whale_signals_history"
     },
     "whale_signals_history": {
-      "checksum": "95181543410705783057",
+      "checksum": "9606144555073810183",
       "columns": [
         "ticker",
         "name",
@@ -124,13 +124,13 @@
       ],
       "date_column": "date",
       "mode": "cutoff",
-      "row_count": 168
+      "row_count": 17
     }
   },
   "schema": "public",
   "sources": {
     "backtest_whale_signals": {
-      "checksum": "283352334107969514900",
+      "checksum": "29448987459064401073",
       "columns": [
         "ticker",
         "sector",
@@ -145,11 +145,12 @@
         "alpha_pct",
         "profitable"
       ],
-      "mode": "full",
-      "row_count": 521
+      "date_column": "signal_date",
+      "mode": "cutoff",
+      "row_count": 51
     },
     "stock_prices_raw": {
-      "checksum": "8742146199009546747840",
+      "checksum": "1132720318921237713665",
       "columns": [
         "Date",
         "Ticker",
@@ -161,7 +162,8 @@
       ],
       "date_column": "Date",
       "mode": "cutoff",
-      "row_count": 15120
+      "row_count": 1950
     }
-  }
+  },
+  "window_start": "2026-08-02"
 }
