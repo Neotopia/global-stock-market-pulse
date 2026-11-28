@@ -1,0 +1,30 @@
+name: Quarterly governance review
+
+# Opens a checklist issue on the first day of each quarter.
+on:
+  schedule:
+    - cron: "0 8 1 1,4,7,10 *"   # 08:00 UTC, 1 January / April / July / October
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  open-issue:
+    name: Open the governance review issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > body.md << 'EOF'
+          - [ ] Re-read the terms of every source in `docs/data_governance.md` section 1; update "Last review" and the confidence column.
+          - [ ] Run `pre-commit run --all-files` and scan git history for secrets and raw data files.
+          - [ ] Check the repository on GitHub for files that should not be public.
+          - [ ] Re-check open decisions (section 4).
+          - [ ] Close the issue with a one-line summary of what changed.
+          EOF
+          gh issue create --title "Quarterly data governance review" --body-file body.md
