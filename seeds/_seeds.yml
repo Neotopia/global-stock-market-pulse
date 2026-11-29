@@ -106,3 +106,32 @@ seeds:
         tests: [not_null]
       - name: note
         tests: [not_null]
+
+  - name: data_quality_messages
+    description: >
+      Catalogue of data_quality messages shown next to a value. field '*' means the
+      message applies to any field. Every message_code emitted by data_quality must
+      exist here (relationships test).
+    columns:
+      - name: message_code
+        tests: [not_null, unique]
+      - name: status
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['verified', 'reported', 'estimated', 'divergent', 'missing', 'stale']
+      - name: message
+        tests: [not_null]
+
+  - name: manual_checks
+    description: >
+      Hand checks of a value against its source. A row turns (ticker, field) into
+      'verified' in data_quality. Header only until the first check.
+    config:
+      column_types:
+        ticker: text
+        field: text
+        checked_on: date
+        value_seen: text
+        result: text
+        note: text

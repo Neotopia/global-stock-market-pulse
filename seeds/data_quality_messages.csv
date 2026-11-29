@@ -1,0 +1,12 @@
+message_code,field,status,message
+price_history_survivorship,price_history,reported,History limited to companies in the index today (survivorship bias).
+close_stale,close,stale,Latest price is more than 5 trading days old.
+dividend_yield_estimated,dividend_yield,estimated,Estimate from Yahoo Finance based on recent dividends; may differ from the dividend actually paid.
+trailing_pe_reported,trailing_pe,reported,P/E computed by Yahoo Finance over the last 12 months; definition not published.
+fundamental_missing,*,missing,Value not provided by Yahoo Finance in the latest snapshot.
+sector_divergent,sector,divergent,Sector from the index composition; Yahoo Finance reports a different sector.
+legal_country_divergent,legal_country,divergent,Legal country from GLEIF differs from the country given by the index composition.
+expense_ratio_missing,expense_ratio,missing,Expense ratio not found in the issuer's document.
+etf_kid_stale,expense_ratio,stale,Issuer document checked more than one year ago; values may have changed.
+risk_free_rate_missing,risk_free_rate,missing,"€STR not available for the period; metrics fall back to a 0 % risk-free rate."
+manual_verified,*,verified,Value checked by hand against the source.
