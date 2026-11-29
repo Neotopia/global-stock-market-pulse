@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: data_quality
+    description: >
+      Quality source of truth, separate from the marts. One row per (ticker, field)
+      whose value is not a plain raw value. The display joins on ticker and field;
+      a value with no row is 'reported'. Status precedence when rules overlap:
+      verified (manual_checks) > divergent > missing > stale > estimated > reported.
+      Market-wide rows use ticker 'ESTR' (field risk_free_rate).
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ticker, field, as_of_date]
+    columns:
+      - name: ticker
+        tests: [not_null]
+      - name: field
+        description: "Displayed field: close, price_history, dividend_yield, trailing_pe, sector, legal_country, expense_ratio, other fundamentals, risk_free_rate."
+        tests: [not_null]
+      - name: as_of_date
+        description: "Date of the value the status describes (last price, snapshot, ETF check date, or the build date)."
+        tests: [not_null]
+      - name: source
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['yfinance', 'stoxx600_file', 'gleif', 'etf_kid', 'manual', 'ecb']
+      - name: status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['verified', 'reported', 'estimated', 'divergent', 'missing', 'stale']
+      - name: message_code
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('data_quality_messages')
+                field: message_code
+
+  - name: data_completeness
+    description: >
+      Completeness per ticker (share of expected weekdays with a price over 1, 3, 5
+      years) and per fundamentals field (share of stocks with a value). Threshold
+      0.9: a metric whose input has is_complete_enough = false must not be exposed.
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [scope, subject, window_years]
+    columns:
+      - name: scope
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['price_history', 'fundamentals']
+      - name: completeness
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1}
+      - name: is_complete_enough
+        tests: [not_null]

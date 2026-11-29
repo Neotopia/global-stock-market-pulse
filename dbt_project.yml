@@ -20,3 +20,5 @@ models:
       +schema: staging       # written to public_staging schema in PostgreSQL
     marts:
       +materialized: table   # persisted tables, optimized for Metabase queries
+    quality:
+      +materialized: table   # computed once per build; the display joins on it
