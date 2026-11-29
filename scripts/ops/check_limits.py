@@ -112,7 +112,8 @@ def check_storage(database_url: str) -> Check:
         return Check("Neon storage", "n/a", FAIL, f"connection failed ({type(exc).__name__})")
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT pg_database_size(current_database())")
+            # the free-tier quota covers every database of the Neon project
+            cur.execute("SELECT sum(pg_database_size(datname)) FROM pg_database WHERE NOT datistemplate")
             size = int(cur.fetchone()[0])
     finally:
         conn.close()

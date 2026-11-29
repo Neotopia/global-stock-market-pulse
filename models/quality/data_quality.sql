@@ -25,6 +25,14 @@ price_rows as (
 
     union all
 
+    -- missing: no price at all for an asset of the universe
+    select a.ticker, 'close', current_date, 'yfinance', 'missing', 'close_missing'
+    from assets a
+    left join latest_price p using (ticker)
+    where p.ticker is null
+
+    union all
+
     -- stale: more than 5 weekdays (trading-day proxy) since the latest price
     select p.ticker, 'close', p.last_price_date, 'yfinance', 'stale', 'close_stale'
     from latest_price p

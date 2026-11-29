@@ -103,6 +103,11 @@ jobs:
         if: ${{ !cancelled() && steps.fundamentals.outcome == 'success' }}
         run: dbt build --select stg_fundamentals fundamentals_latest
 
+      - name: Rebuild PEA models on the fresh loads
+        # The dbt run above happens before the dlt, €STR and fundamentals loads.
+        if: ${{ !cancelled() }}
+        run: dbt build --select +prices_daily_eur +data_quality +data_completeness
+
       - name: Check free-tier limits
         # Last, always: reports Neon storage, run duration and compute hours.
         if: always()

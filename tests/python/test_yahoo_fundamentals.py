@@ -169,3 +169,12 @@ def test_cli_fundamentals_flags(monkeypatch):
     monkeypatch.setattr(load_data, "_utc_now", lambda: datetime(2026, 11, 30, tzinfo=timezone.utc))
     assert load_data.cli(["--fundamentals-if-due", "--batch-size", "10"]) == 0
     assert len(ran) == 2 and ran[1]["settings"].batch_size == 10
+
+
+def test_run_reference_time_uses_job_start():
+    from ingest.yahoo_fundamentals import run_reference_time
+
+    late = datetime(2026, 12, 1, 0, 5, tzinfo=timezone.utc)          # Tuesday 00:05
+    start = int(datetime(2026, 11, 30, 23, 55, tzinfo=timezone.utc).timestamp())
+    assert run_reference_time({"JOB_STARTED_AT": str(start)}, late).isoweekday() == 1
+    assert run_reference_time({}, late) == late

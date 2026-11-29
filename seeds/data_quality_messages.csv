@@ -1,5 +1,6 @@
 message_code,field,status,message
 price_history_survivorship,price_history,reported,History limited to companies in the index today (survivorship bias).
+close_missing,close,missing,No price loaded for this asset yet.
 close_stale,close,stale,Latest price is more than 5 trading days old.
 dividend_yield_estimated,dividend_yield,estimated,Estimate from Yahoo Finance based on recent dividends; may differ from the dividend actually paid.
 trailing_pe_reported,trailing_pe,reported,P/E computed by Yahoo Finance over the last 12 months; definition not published.

@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import statistics
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -69,6 +69,13 @@ def fundamentals_due(now_utc: datetime, forced: bool = False) -> bool:
     """The snapshot runs on the first scheduled run of the week (Monday, UTC)
     or when forced (manual workflow_dispatch input)."""
     return forced or now_utc.astimezone(timezone.utc).isoweekday() == 1
+
+
+def run_reference_time(env: Mapping[str, str], now_utc: datetime) -> datetime:
+    """When the job started (JOB_STARTED_AT, epoch seconds, set by the workflow),
+    else now: a cron run that starts late on Monday must not count as Tuesday."""
+    started = env.get("JOB_STARTED_AT", "")
+    return datetime.fromtimestamp(int(started), timezone.utc) if started.isdigit() else now_utc
 
 
 # Dividend yield: depending on the yfinance/Yahoo version, `dividendYield` comes

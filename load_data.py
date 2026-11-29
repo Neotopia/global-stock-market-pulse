@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import os
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -44,7 +45,8 @@ from dotenv import load_dotenv
 from ingest.db import load_to_postgres, make_engine
 from ingest.finviz import get_analyst_buys, get_finviz_volatile, load_news_to_postgres
 from ingest.spdr import SEEDS_MAX_AGE, SEEDS_PATH, get_static_tickers, refresh_seeds_csv
-from ingest.yahoo_fundamentals import FundamentalsSettings, fundamentals_due, run_fundamentals
+from ingest.yahoo_fundamentals import (FundamentalsSettings, fundamentals_due, run_fundamentals,
+                                       run_reference_time)
 from ingest.yahoo_prices import (
     INDICES,
     PricesSettings,
@@ -161,7 +163,7 @@ def cli(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=50)
     args = parser.parse_args(argv)
     if args.fundamentals or args.fundamentals_if_due:
-        if args.fundamentals_if_due and not fundamentals_due(_utc_now()):
+        if args.fundamentals_if_due and not fundamentals_due(run_reference_time(os.environ, _utc_now())):
             logger.info("fundamentals: not Monday (UTC), snapshot skipped")
             return 0
         run_fundamentals(settings=FundamentalsSettings(batch_size=args.batch_size))
