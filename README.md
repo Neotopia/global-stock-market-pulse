@@ -12,7 +12,7 @@ transformation, testing, orchestration and BI — on a topic I follow.
 
 ```
 yfinance + Finviz + SPDR → Python → PostgreSQL (Neon) → dbt → Metabase
-                                    ↑ GitHub Actions, every weekday
+                                    ↑ GitHub Actions, Monday and Wednesday
 ```
 
 ```mermaid
@@ -54,7 +54,7 @@ not a trading strategy.
 
 ## Run it
 
-Requires Python 3.9+ and a PostgreSQL database (a free [Neon](https://neon.tech) project works).
+Requires Python 3.11+ (the version CI uses; dlt does not install on 3.9) and a PostgreSQL database (a free [Neon](https://neon.tech) project works).
 
 ```bash
 pip install -r requirements.txt
@@ -75,7 +75,16 @@ The dlt step reads `DATABASE_URL`, or else `.dlt/secrets.toml`
 (`[destination.postgres.credentials]`). Like `.env`, that file holds a
 password and is git-ignored: never commit it.
 
+## PEA-eligible Europe (in progress)
+
+A second pipeline covers the STOXX Europe 600 and a hand-checked list of
+PEA-eligible ETFs: incremental prices with dlt (`pea_raw` schema), ISIN and
+legal-country mapping (GLEIF), weekly Yahoo fundamentals, the ECB €STR rate,
+`dim_asset` with a PEA eligibility rule plus hand overrides
+(`seeds/pea_overrides.csv`), prices converted to EUR (`prices_daily_eur`), and
+`data_quality` / `data_completeness` tables saying how far each value can be
+trusted. Descriptive only: it ranks and compares, it never recommends.
+
 ## Next steps
 
-The current base is meant to grow: wider market coverage beyond the US,
-incremental loading, and a semantic layer on top of the marts.
+A semantic layer (MetricFlow) on top of the marts, then a PEA overview mart.
