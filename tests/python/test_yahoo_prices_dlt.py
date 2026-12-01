@@ -109,3 +109,13 @@ def test_unpooled_url_drops_neon_pooler_suffix():
     assert (unpooled_url("postgresql://u:p@ep-x-pooler.c-5.eu-central-1.aws.neon.tech/db?sslmode=require")
             == "postgresql://u:p@ep-x.c-5.eu-central-1.aws.neon.tech/db?sslmode=require")
     assert unpooled_url("postgresql://u:p@localhost:5432/db") == "postgresql://u:p@localhost:5432/db"
+
+
+def test_outage_that_deactivated_every_ticker_turns_the_run_red(pipeline):
+    # Five failed runs in a row (a Yahoo outage) set every ticker inactive.
+    # The sixth run then sends no request: it must not pass as a quiet green run.
+    for _ in range(5):
+        with pytest.raises(RuntimeError, match="0 price rows"):
+            run(pipeline, FakeYahoo(), WED)
+    with pytest.raises(RuntimeError, match="every ticker .* inactive"):
+        run(pipeline, FakeYahoo(), WED)
