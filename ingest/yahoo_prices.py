@@ -313,4 +313,11 @@ def run_prices(
     if report.deactivated:
         logger.warning("Deactivated after repeated failures: %s", ", ".join(report.deactivated))
     check_rows_loaded(report.rows_loaded, report.requests_sent, today)
+    if universe and len(report.inactive) == len(universe):
+        # After an outage long enough to deactivate everything, later runs send no
+        # request and would otherwise pass quietly with no new data.
+        raise RuntimeError(
+            f"every ticker of the universe ({len(universe)}) is inactive: "
+            "reactivate them with --full-refresh once Yahoo answers again"
+        )
     return report
