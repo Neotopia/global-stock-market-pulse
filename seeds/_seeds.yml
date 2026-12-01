@@ -91,8 +91,8 @@ seeds:
   - name: pea_overrides
     description: >
       Hand-checked PEA eligibility overrides by ISIN; they win over the rule and the
-      ETF claim in dim_asset. Each row is justified by data and checked by the author
-      on the Boursobank product page.
+      ETF claim in dim_asset. Each row is justified by data; checked_on stays empty
+      until the author checks it on the Boursobank product page.
     config:
       column_types:
         pea_eligible: boolean
@@ -103,7 +103,9 @@ seeds:
       - name: pea_eligible
         tests: [not_null]
       - name: checked_on
-        tests: [not_null]
+        description: >
+          Date the author checked the row on the Boursobank product page. Empty
+          until that check is done; never filled with a proposal date.
       - name: note
         tests: [not_null]
 
