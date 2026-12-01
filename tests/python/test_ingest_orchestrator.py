@@ -58,5 +58,5 @@ def test_main_flow_downloads_loads_and_fetches_news():
 
 def test_main_skips_news_without_volatile_and_stops_on_download_error():
     assert not _run_main([]).news.called
-    m = _run_main(["TSLA"], download_side_effect=RuntimeError("yahoo down"))
-    assert not m.load.called and not m.news.called
+    with pytest.raises(RuntimeError, match="yahoo down"):
+        _run_main(["TSLA"], download_side_effect=RuntimeError("yahoo down"))

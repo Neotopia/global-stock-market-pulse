@@ -85,7 +85,8 @@ jobs:
 
       - name: Load long-term prices incrementally (dlt)
         # After the US marts, so a failure here (0 rows on a trading day) turns the run red
-        # without blocking the US marts above.
+        # without blocking the US marts above; runs even when a US step failed.
+        if: ${{ !cancelled() }}
         run: python load_data.py --dlt-prices
 
       - name: Load euro short-term rate (ECB)

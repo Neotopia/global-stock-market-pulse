@@ -117,7 +117,7 @@ def main() -> None:
         df = download_prices(all_tickers, start_date, end_date)
     except Exception as e:
         logger.error("Download failed: %s", e)
-        return
+        raise
 
     # ── 3. Load prices to PostgreSQL ──────────────────────────────────────────
     try:
@@ -125,7 +125,7 @@ def main() -> None:
         logger.info("%d rows loaded — %s → %s", len(df), start_date, end_date)
     except Exception as e:
         logger.error("Database load failed: %s", e)
-        return
+        raise
 
     # ── 4. Load news for volatile tickers ─────────────────────────────────────
     if finviz_tickers:
