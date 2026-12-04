@@ -36,3 +36,16 @@ The author applies it, once, and again whenever a schema is added:
    `CREATE TABLE public.t (x int);` fails with "permission denied".
 
 A new private schema needs no action: it stays invisible to this role.
+
+Known limit: the role can still create temporary tables, because Postgres
+grants `TEMPORARY` on the database to `PUBLIC` by default and the script's
+revoke on the role alone does not remove it. Temporary tables last one
+connection, are visible only to it and touch no project data. Revoking
+`TEMPORARY` from `PUBLIC` would also affect the dbt role, which may need
+temporary tables for incremental models, so it is left as is (author's
+choice, 2026-12-04).
+
+Neon refuses `\password` (it sends a hashed password); set it with
+`ALTER ROLE pulse_readonly WITH LOGIN PASSWORD '...';` after
+`\set HISTCONTROL ignorespace` and a leading space, so the line stays out of
+the psql history.
