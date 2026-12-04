@@ -95,6 +95,7 @@ async def test_ask_user_falls_back_to_chat_without_elicitation(offline):
                                              "recommended": "3y", "reason": "Default, smooths cycles."})
         assert _data(res)["status"] == "ask_in_chat"
         assert (await c.call_tool("ask_user", {"question": "?", "options": ["a"], "recommended": "b"})).is_error
+        assert (await c.call_tool("ask_user", {"question": "?", "options": ["only"]})).is_error
 
 
 async def test_ask_user_uses_elicitation_when_supported(offline):
