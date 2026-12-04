@@ -10,6 +10,11 @@ models:
       /100 etc.); a unit missing from the seed gives conversion_status 'unit_unknown'. When €STR is missing the
       risk-free rate falls back to 0 % and rf_is_fallback is true: metrics must
       show a quality message, never an invented value.
+      A view (storage review 2026-12-04, see the model header).
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [ticker, price_date]
     columns:
       - name: ticker
         tests: [not_null]

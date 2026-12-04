@@ -13,7 +13,22 @@
 -- multiplied by 100, is read as pounds and multiplied by 100 (unit_glitch_fixed);
 -- data_quality reports each corrected day.
 -- Risk-free rate: €STR carried forward up to 5 days, else 0 % with rf_is_fallback.
-{{ config(indexes=[{'columns': ['ticker', 'price_date'], 'unique': true}]) }}
+-- Materialization: VIEW (storage review, 2026-12-04). As a table it took 129 MB
+-- (106 MB heap + 23 MB unique index), ~44 % of the 290 MB database on Neon's 512 MB
+-- free tier. Options compared on the same data:
+--   slim table (per-asset and per-day columns moved to joins, same types so values
+--     stay identical): ~30-40 % of the heap saved, but two models and a join view
+--     to keep the column list;
+--   incremental (merge on ticker+date, last N days rebuilt): saves no space at all,
+--     and N must cover the 7-day ECB revision lookback and the 10-row GBp glitch
+--     window, so more logic for nothing on storage;
+--   view: 129 MB saved, one config line. Cost: a full scan takes ~7 s instead of
+--     0.2 s, so each consumer (mart_pea_overview, sem_asset_month, data_quality,
+--     tests) pays it once per build (~+1 min on a ~11 min build); a one-ticker query
+--     stays < 0.4 s (the ticker filter is pushed under the window). Metabase reads
+--     mart_pea_overview, a table, so dashboards do not change.
+-- Uniqueness of (ticker, price_date) is now a dbt test instead of a unique index.
+{{ config(materialized='view') }}
 
 with assets as (
     select
