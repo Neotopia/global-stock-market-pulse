@@ -1,9 +1,11 @@
 -- Adjusted daily prices of every dim_asset line, in the listing currency and in EUR.
 -- FX: Yahoo EURXXX=X = XXX per 1 EUR, so price_eur = price_local / rate. The rate of
 -- the same date is used, else the last known one up to 5 calendar days back (FX
--- holidays), else null. London lines quoted in pence: dim_asset says GBP (iShares)
--- but Yahoo quotes .L stocks in GBp, so GBP + '.L' (or an explicit GBp/GBX) is
--- divided by 100. Indices have no currency and stay unconverted.
+-- holidays), else null. Quote unit -> currency and divisor come from the
+-- currency_quote_units seed (GBp/GBX /100 -> GBP, ZAc /100 -> ZAR, ILA /100 -> ILS...).
+-- One listing rule on top: dim_asset says GBP for London lines (iShares) but Yahoo
+-- quotes .L stocks in GBp, so GBP + '.L' is read as GBp. A quote unit missing from
+-- the seed is left unconverted (unit_unknown). Indices have no currency.
 -- Risk-free rate: €STR carried forward up to 5 days, else 0 % with rf_is_fallback.
 {{ config(indexes=[{'columns': ['ticker', 'price_date'], 'unique': true}]) }}
 
@@ -13,7 +15,6 @@ with assets as (
         asset_type,
         currency,
         case
-            when currency in ('GBp', 'GBX')                  then 'GBp'
             when currency = 'GBP' and ticker like '%.L'      then 'GBp'
             else currency
         end                                                 as quote_unit
@@ -23,10 +24,11 @@ with assets as (
 prices as (
     select
         p.ticker, p.price_date, p.adj_close, a.asset_type, a.currency, a.quote_unit,
-        case when a.quote_unit = 'GBp' then 'GBP' else a.quote_unit end as fx_currency,
-        case when a.quote_unit = 'GBp' then 100 else 1 end              as unit_divisor
+        u.currency                                          as fx_currency,
+        u.divisor                                           as unit_divisor
     from {{ ref('stg_prices_daily') }} p
     join assets a on a.ticker = p.ticker
+    left join {{ ref('currency_quote_units') }} u on u.quote_unit = a.quote_unit
 ),
 
 -- each published rate, valid from its date until the next one, at most 5 days on
@@ -67,16 +69,19 @@ select
     p.asset_type,
     p.currency,
     p.quote_unit,
+    p.fx_currency,
+    p.unit_divisor,
     p.adj_close                                             as adj_close_local,
     case when p.fx_currency = 'EUR' then 1 else fx.rate end as fx_rate,
     case when p.fx_currency = 'EUR' then p.price_date else fx.rate_date end as fx_rate_date,
     case
-        when p.fx_currency = 'EUR' then p.adj_close
+        when p.fx_currency = 'EUR' then p.adj_close / p.unit_divisor
         else p.adj_close / p.unit_divisor / fx.rate
     end::double precision                                   as adj_close_eur,
     case
         when p.currency is null      then 'not_applicable'
         when p.adj_close is null     then 'no_local_price'
+        when p.fx_currency is null   then 'unit_unknown'
         when p.fx_currency = 'EUR'   then 'eur'
         when fx.rate is null         then 'fx_missing'
         else 'converted'

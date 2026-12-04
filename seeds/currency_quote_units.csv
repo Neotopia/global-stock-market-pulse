@@ -1,0 +1,19 @@
+quote_unit,currency,divisor,note
+EUR,EUR,1,Euro
+USD,USD,1,US dollar
+GBP,GBP,1,Pound sterling
+CHF,CHF,1,Swiss franc
+DKK,DKK,1,Danish krone
+NOK,NOK,1,Norwegian krone
+SEK,SEK,1,Swedish krona
+PLN,PLN,1,Polish zloty
+CZK,CZK,1,Czech koruna
+HUF,HUF,1,Hungarian forint
+ISK,ISK,1,Icelandic krona
+RON,RON,1,Romanian leu
+GBp,GBP,100,Pence: Yahoo quotes London stocks in GBp
+GBX,GBP,100,Pence: alternative code for GBp
+ZAc,ZAR,100,South African cents (Johannesburg)
+ZAC,ZAR,100,South African cents: upper-case variant
+ILA,ILS,100,Israeli agorot (Tel Aviv)
+KWF,KWD,1000,Kuwaiti fils (Boursa Kuwait)
