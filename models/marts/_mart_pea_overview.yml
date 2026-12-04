@@ -1,0 +1,92 @@
+version: 2
+
+models:
+  - name: mart_pea_overview
+    description: >
+      One row per dim_asset stock or ETF for the PEA dashboard: identity, PEA status
+      and its reason, key EUR metrics (definitions in the model header) and, next to
+      each value, a <value>_quality text from data_quality (null when the value is
+      plain raw). Describes and compares; no score or rank, never a recommendation.
+    columns:
+      - name: ticker
+        description: "Yahoo Finance ticker."
+        tests: [not_null, unique]
+      - name: asset_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['stock', 'etf']
+      - name: listing_currency
+        description: "Currency of the listing (local prices); metrics are in EUR."
+      - name: pea_eligible
+        tests: [not_null]
+      - name: pea_reason
+        description: "Plain-text origin of the PEA status: rule, issuer claim or manual override."
+        tests: [not_null]
+      - name: last_price_eur
+        description: "Latest adjusted close in EUR."
+      - name: return_1y_eur
+        description: "Price return over 1 year in EUR, fraction (0.1 = +10 %)."
+      - name: return_3y_eur
+        description: "Price return over 3 years in EUR, total, fraction. Survivorship bias applies."
+      - name: volatility_1y
+        description: "Annualised volatility of daily EUR log returns over 1 year, fraction."
+      - name: max_drawdown_3y
+        description: "Largest fall from a running high over 3 years, fraction <= 0."
+        tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                max_value: 0
+              config:
+                where: "max_drawdown_3y is not null"
+      - name: market_cap_eur
+        description: "Yahoo market cap converted with the latest FX rate; stocks only."
+      - name: dividend_yield
+        description: "Yahoo dividend yield, fraction; an estimate."
+      - name: expense_ratio
+        description: "ETF ongoing charges, fraction; ETFs only."
+
+unit_tests:
+  - name: mart_pea_overview_metrics_and_quality
+    description: >
+      1-year and 3-year returns from the close on or before the anchor date, max
+      drawdown over 3 years, market cap converted by the FX rate, volatility left
+      null with too few returns, quality text joined with its detail and the
+      survivorship message on 3-year metrics, null quality on a plain value.
+    model: mart_pea_overview
+    given:
+      - input: ref('dim_asset')
+        rows:
+          - {ticker: AZN.L, name: AstraZeneca, asset_type: stock, currency: GBP, pea_eligible: false, pea_rule_source: rule}
+          - {ticker: CW8.PA, name: World ETF, asset_type: etf, currency: EUR, expense_ratio: 0.0038, pea_eligible: true, pea_rule_source: etf_claim}
+          - {ticker: ^FCHI, name: CAC 40, asset_type: index, pea_eligible: false, pea_rule_source: rule}
+      - input: ref('prices_daily_eur')
+        rows:
+          - {ticker: AZN.L, price_date: '2023-11-29', adj_close_eur: 100, fx_rate: 0.8, fx_currency: GBP}
+          - {ticker: AZN.L, price_date: '2025-11-28', adj_close_eur: 160, fx_rate: 0.8, fx_currency: GBP}
+          - {ticker: AZN.L, price_date: '2026-06-01', adj_close_eur: 120, fx_rate: 0.8, fx_currency: GBP}
+          - {ticker: AZN.L, price_date: '2026-11-30', adj_close_eur: 200, fx_rate: 0.8, fx_currency: GBP}
+          - {ticker: CW8.PA, price_date: '2026-11-30', adj_close_eur: 500, fx_rate: 1, fx_currency: EUR}
+      - input: ref('fundamentals_latest')
+        rows:
+          - {ticker: AZN.L, snapshot_date: '2026-11-28', market_cap: 200, trailing_pe: 30, dividend_yield: 0.02}
+      - input: ref('data_quality')
+        rows:
+          - {ticker: AZN.L, field: price_history, message_code: price_history_survivorship, detail: null}
+          - {ticker: AZN.L, field: close_eur, message_code: fx_converted, detail: 'EURGBP 0.8'}
+          - {ticker: AZN.L, field: dividend_yield, message_code: dividend_yield_estimated, detail: null}
+      - input: ref('data_quality_messages')
+        rows:
+          - {message_code: price_history_survivorship, message: Survivorship.}
+          - {message_code: fx_converted, message: Converted.}
+          - {message_code: dividend_yield_estimated, message: Estimate.}
+    expect:
+      rows:
+        - {ticker: AZN.L, return_1y_eur: 0.25, return_3y_eur: 1, max_drawdown_3y: -0.25, volatility_1y: null,
+           market_cap_eur: 250, last_price_eur_quality: 'Converted. (EURGBP 0.8)', return_1y_eur_quality: null,
+           return_3y_eur_quality: Survivorship., dividend_yield_quality: Estimate., trailing_pe_quality: null,
+           pea_reason: 'Rule: registered office in the EU/EEA'}
+        - {ticker: CW8.PA, return_1y_eur: null, return_3y_eur: null, max_drawdown_3y: null, volatility_1y: null,
+           market_cap_eur: null, last_price_eur_quality: null, return_1y_eur_quality: null,
+           return_3y_eur_quality: null, dividend_yield_quality: null, trailing_pe_quality: null,
+           pea_reason: PEA eligibility stated by the ETF issuer}
