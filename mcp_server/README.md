@@ -146,10 +146,10 @@ query_metrics, get_asset_profile, explain_metric, get_data_quality, get_user_pro
 ask_user. Call get_user_profile at the start of a conversation to learn the mode.
 ```
 
-## Disclaimer (draft, to be approved)
+## Disclaimer (approved by the author, 2026-12-04)
 
-- FR: Classement descriptif sur le critère indiqué, à partir de données historiques pouvant contenir des erreurs. Ce n'est ni un conseil en investissement ni une recommandation d'acheter, de vendre ou de conserver un titre. Les performances passées ne préjugent pas des performances futures.
-- EN: Descriptive ranking on the stated criterion, from historical data that may contain errors. This is not investment advice nor a recommendation to buy, sell or hold any security. Past performance is not a reliable indicator of future results.
+The text lives in `mcp_server/rules.py` (`DISCLAIMER`, FR and EN) and closes every
+ranking result returned by `query_metrics`.
 
 ## Tests
 

@@ -9,14 +9,16 @@ from __future__ import annotations
 # DRAFT — wording to be approved by the author.
 DISCLAIMER = {
     "fr": (
-        "Classement descriptif sur le critère indiqué, à partir de données historiques "
-        "pouvant contenir des erreurs. Ce n'est ni un conseil en investissement ni une "
-        "recommandation d'acheter, de vendre ou de conserver un titre. Les performances "
-        "passées ne préjugent pas des performances futures."
+        "Classement fondé uniquement sur le critère et la période indiqués, à partir de "
+        "données publiques (Yahoo Finance, BCE) qui peuvent contenir des erreurs. Il ne "
+        "tient pas compte de votre situation personnelle et ne constitue ni un conseil en "
+        "investissement ni une recommandation d'acheter, de vendre ou de conserver un titre. "
+        "Les performances passées ne préjugent pas des performances futures."
     ),
     "en": (
-        "Descriptive ranking on the stated criterion, from historical data that may "
-        "contain errors. This is not investment advice nor a recommendation to buy, sell "
+        "Ranking based only on the stated criterion and period, from public data (Yahoo "
+        "Finance, ECB) that may contain errors. It does not take your personal situation "
+        "into account and is neither investment advice nor a recommendation to buy, sell "
         "or hold any security. Past performance is not a reliable indicator of future results."
     ),
 }

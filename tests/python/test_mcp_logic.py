@@ -109,7 +109,7 @@ def test_grouped_above_asset_says_unweighted_mean():
 
 def test_disclaimer_drafts_carry_the_advice_boundary():
     assert "conseil en investissement" in rules.DISCLAIMER["fr"]
-    assert "not investment advice" in rules.DISCLAIMER["en"]
+    assert "neither investment advice" in rules.DISCLAIMER["en"]
     assert rules.disclaimer("fr-FR") == rules.DISCLAIMER["fr"] and rules.disclaimer("de") == rules.DISCLAIMER["en"]
 
 
