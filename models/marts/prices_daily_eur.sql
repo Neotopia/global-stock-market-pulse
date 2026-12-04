@@ -1,5 +1,6 @@
 -- Adjusted daily prices of every dim_asset line, in the listing currency and in EUR.
--- FX: Yahoo EURXXX=X = XXX per 1 EUR, so price_eur = price_local / rate. The rate of
+-- FX: stg_fx_rates = XXX per 1 EUR (ECB reference rate, else Yahoo close; fx_source
+-- says which), so price_eur = price_local / rate. The rate of
 -- the same date is used, else the last known one up to 5 calendar days back (FX
 -- holidays), else null. Quote unit -> currency and divisor come from the
 -- currency_quote_units seed (GBp/GBX /100 -> GBP, ZAc /100 -> ZAR, ILA /100 -> ILS...).
@@ -61,7 +62,7 @@ prices as (
 -- each published rate, valid from its date until the next one, at most 5 days on
 fx_valid as (
     select
-        currency, rate_date, rate,
+        currency, rate_date, rate, fx_source, yahoo_rate, is_divergent,
         least(
             coalesce(lead(rate_date) over (partition by currency order by rate_date) - 1,
                      rate_date + 5),
@@ -71,7 +72,8 @@ fx_valid as (
 ),
 
 fx_daily as (
-    select f.currency, d::date as day, f.rate, f.rate_date
+    select f.currency, d::date as day, f.rate, f.rate_date, f.fx_source, f.yahoo_rate,
+           f.is_divergent
     from fx_valid f
     cross join lateral generate_series(f.rate_date, f.valid_until, interval '1 day') d
 ),
@@ -102,6 +104,9 @@ select
     p.unit_glitch_fixed,
     case when p.fx_currency = 'EUR' then 1 else fx.rate end as fx_rate,
     case when p.fx_currency = 'EUR' then p.price_date else fx.rate_date end as fx_rate_date,
+    case when p.fx_currency = 'EUR' then null else fx.fx_source end as fx_source,
+    case when p.fx_currency = 'EUR' then null else fx.yahoo_rate end as fx_yahoo_rate,
+    coalesce(p.fx_currency <> 'EUR' and fx.is_divergent, false) as fx_is_divergent,
     case
         when p.fx_currency = 'EUR' then p.adj_close / p.unit_divisor
         else p.adj_close / p.unit_divisor / fx.rate

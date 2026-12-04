@@ -4,7 +4,7 @@ models:
   - name: prices_daily_eur
     description: >
       Adjusted daily prices of every dim_asset line, in the listing currency and in
-      EUR, plus the risk-free rate of the day. FX rate of the same date, else the last
+      EUR, plus the risk-free rate of the day. FX rate (ECB reference rate, else Yahoo; fx_source) of the same date, else the last
       known one up to 5 days back, else null (conversion_status = 'fx_missing').
       Quote unit -> currency and divisor from the currency_quote_units seed (pence
       /100 etc.); a unit missing from the seed gives conversion_status 'unit_unknown'. When €STR is missing the
@@ -34,6 +34,17 @@ models:
         description: "Units of the currency per 1 EUR used for the conversion (1 for EUR)."
       - name: fx_rate_date
         description: "Date of the rate used; earlier than price_date when carried forward."
+      - name: fx_source
+        description: "'ecb' (ECB reference rate, ~16:00 CET fixing, not the close) or 'yahoo' (fallback close) for the rate used; null for EUR lines and when no rate."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['ecb', 'yahoo']
+      - name: fx_yahoo_rate
+        description: "Yahoo close of fx_rate_date, kept for the cross-check (null when absent)."
+      - name: fx_is_divergent
+        description: "True when ECB and Yahoo differ by more than 1 % on fx_rate_date."
+        tests: [not_null]
       - name: adj_close_eur
         description: "Adjusted close in EUR, the reporting currency; null when no rate within 5 days, unknown quote unit, or for indices."
       - name: conversion_status
@@ -83,18 +94,18 @@ unit_tests:
           - {ticker: XYZ.XX, price_date: '2026-11-23', adj_close: 10}
       - input: ref('stg_fx_rates')
         rows:
-          - {currency: ZAR, rate_date: '2026-11-23', rate: 20}
-          - {currency: USD, rate_date: '2026-11-23', rate: 1.2}
-          - {currency: GBP, rate_date: '2026-11-20', rate: 0.8}
+          - {currency: ZAR, rate_date: '2026-11-23', rate: 20, fx_source: yahoo, yahoo_rate: 20, is_divergent: false}
+          - {currency: USD, rate_date: '2026-11-23', rate: 1.2, fx_source: ecb, yahoo_rate: 1.25, is_divergent: true}
+          - {currency: GBP, rate_date: '2026-11-20', rate: 0.8, fx_source: ecb, yahoo_rate: null, is_divergent: false}
       - input: ref('stg_estr')
         rows:
           - {rate_date: '2026-11-20', rate_pct: 3.6, daily_rate: 0.0001}
     expect:
       rows:
-        - {ticker: AIR.PA, price_date: '2026-11-23', adj_close_eur: 150, conversion_status: eur, rf_daily_rate: 0.0001, rf_is_fallback: false}
-        - {ticker: CPG.L, price_date: '2026-11-23', adj_close_eur: 30, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false}
-        - {ticker: AZN.L, price_date: '2026-11-23', adj_close_eur: 174.5, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false}
-        - {ticker: AZN.L, price_date: '2026-11-30', adj_close_eur: null, conversion_status: fx_missing, rf_daily_rate: 0, rf_is_fallback: true}
-        - {ticker: ^FTSE, price_date: '2026-11-23', adj_close_eur: null, conversion_status: not_applicable, rf_daily_rate: 0.0001, rf_is_fallback: false}
-        - {ticker: NPN.JO, price_date: '2026-11-23', adj_close_eur: 200, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false}
-        - {ticker: XYZ.XX, price_date: '2026-11-23', adj_close_eur: null, conversion_status: unit_unknown, rf_daily_rate: 0.0001, rf_is_fallback: false}
+        - {ticker: AIR.PA, price_date: '2026-11-23', adj_close_eur: 150, conversion_status: eur, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: null, fx_is_divergent: false}
+        - {ticker: CPG.L, price_date: '2026-11-23', adj_close_eur: 30, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: ecb, fx_is_divergent: true}
+        - {ticker: AZN.L, price_date: '2026-11-23', adj_close_eur: 174.5, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: ecb, fx_is_divergent: false}
+        - {ticker: AZN.L, price_date: '2026-11-30', adj_close_eur: null, conversion_status: fx_missing, rf_daily_rate: 0, rf_is_fallback: true, fx_source: null, fx_is_divergent: false}
+        - {ticker: ^FTSE, price_date: '2026-11-23', adj_close_eur: null, conversion_status: not_applicable, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: null, fx_is_divergent: false}
+        - {ticker: NPN.JO, price_date: '2026-11-23', adj_close_eur: 200, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: yahoo, fx_is_divergent: false}
+        - {ticker: XYZ.XX, price_date: '2026-11-23', adj_close_eur: null, conversion_status: unit_unknown, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: null, fx_is_divergent: false}

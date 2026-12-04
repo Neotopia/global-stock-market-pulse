@@ -50,3 +50,13 @@ sources:
           - name: date
           - name: rate_pct
           - name: series_key
+      - name: ecb_fx_daily_raw
+        description: >
+          ECB euro reference rates (dataset EXR, series D.<CUR>.EUR.SP00.A, units of
+          <CUR> per 1 EUR), one row per currency and publication date, merged on
+          (date, currency) by `python -m ingest.ecb_fx`.
+        columns:
+          - name: date
+          - name: currency
+          - name: rate
+          - name: series_key

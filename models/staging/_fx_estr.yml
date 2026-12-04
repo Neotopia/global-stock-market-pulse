@@ -3,8 +3,9 @@ version: 2
 models:
   - name: stg_fx_rates
     description: >
-      Daily EUR cross rates from Yahoo (EURUSD=X, EURGBP=X, EURCHF=X, EURSEK=X,
-      EURDKK=X, EURNOK=X, EURPLN=X), one row per currency and date.
+      One EUR rate per currency and date: the ECB reference rate when published
+      (fx_source 'ecb'), else the Yahoo close (fx_source 'yahoo'). Where both
+      exist, a gap above 1 % sets is_divergent (see the model header).
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -16,9 +17,47 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN']
+                values: ['USD', 'GBP', 'CHF', 'SEK', 'DKK', 'NOK', 'PLN', 'CZK', 'HUF', 'RON', 'ISK', 'ZAR', 'ILS', 'KWD']
       - name: rate_date
         tests: [not_null]
+      - name: rate
+        description: "Units of `currency` per 1 EUR used for conversion."
+        tests: [not_null]
+      - name: fx_source
+        description: "'ecb' (reference rate, ~16:00 CET fixing) or 'yahoo' (fallback close)."
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['ecb', 'yahoo']
+      - name: ecb_rate
+        description: "ECB reference rate of the day, null when not published."
+      - name: yahoo_rate
+        description: "Yahoo EURxxx=X close of the day, null when absent."
+      - name: yahoo_vs_ecb
+        description: "yahoo_rate / ecb_rate - 1; null unless both exist."
+      - name: is_divergent
+        description: "True when both rates exist and differ by more than 1 %."
+        tests: [not_null]
+
+  - name: stg_fx_rates_ecb
+    description: "ECB euro reference rates (EXR D.<CUR>.EUR.SP00.A), one row per currency and TARGET2 business day."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [currency, rate_date]
+    columns:
+      - name: rate
+        description: "Units of `currency` per 1 EUR (ECB reference rate)."
+        tests: [not_null]
+
+  - name: stg_fx_rates_yahoo
+    description: "Daily EUR cross rates from Yahoo (EURxxx=X closes in prices_daily_raw), one row per currency and date."
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [currency, rate_date]
+    columns:
       - name: rate
         description: "Units of `currency` per 1 EUR (Yahoo close)."
         tests: [not_null]

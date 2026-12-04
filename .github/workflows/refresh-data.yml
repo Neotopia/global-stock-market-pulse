@@ -96,6 +96,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m ingest.ecb_estr
 
+      - name: Load euro reference FX rates (ECB)
+        if: ${{ !cancelled() }}
+        run: python -m ingest.ecb_fx
+
       - name: Snapshot fundamentals (Monday UTC, or manual input)
         # Weekly: the first scheduled run of the week (Monday) only. Runs even if
         # the dlt price step failed, so a price issue does not skip the snapshot.

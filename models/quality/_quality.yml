@@ -9,7 +9,9 @@ models:
       verified (manual_checks) > divergent > missing > stale > estimated > reported.
       Market-wide rows use ticker 'ESTR' (field risk_free_rate). Every non-EUR
       stock / ETF gets a close_eur row for its latest EUR value: the FX rate and
-      its date in detail (fx_converted), or why there is none.
+      its date and source in detail (fx_converted_ecb / fx_converted_yahoo), status
+      'divergent' (fx_divergent, both rates) when ECB and Yahoo differ by more than
+      1 %, or why there is none.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

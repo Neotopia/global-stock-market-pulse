@@ -130,21 +130,34 @@ latest_eur as (
 ),
 
 fx_rows as (
-    -- the latest EUR value of each non-EUR line: rate used and its date, or why none
+    -- the latest EUR value of each non-EUR line: rate used, its source and date, or
+    -- why none. ECB and Yahoo more than 1 % apart on that date: 'divergent', both rates.
     select ticker, 'close_eur' as field,
            case when conversion_status = 'converted' then fx_rate_date else price_date end as as_of_date,
-           'yfinance' as source,
-           case when conversion_status = 'converted' then 'reported' else 'missing' end as status,
-           case conversion_status
-               when 'converted'    then 'fx_converted'
-               when 'fx_missing'   then 'fx_missing'
-               else 'quote_unit_unknown'
+           case when fx_source = 'ecb' then 'ecb' else 'yfinance' end as source,
+           case
+               when conversion_status <> 'converted' then 'missing'
+               when fx_is_divergent                  then 'divergent'
+               else 'reported'
+           end as status,
+           case
+               when conversion_status = 'fx_missing'   then 'fx_missing'
+               when conversion_status = 'unit_unknown' then 'quote_unit_unknown'
+               when fx_is_divergent                    then 'fx_divergent'
+               when fx_source = 'ecb'                  then 'fx_converted_ecb'
+               else 'fx_converted_yahoo'
            end as message_code,
            case conversion_status
                when 'converted' then
-                   'EUR' || fx_currency || ' ' || round(fx_rate::numeric, 6)::text
+                   case when fx_source = 'ecb' then 'ECB reference rate EUR' else 'Yahoo close EUR' end
+                   || fx_currency || ' ' || round(fx_rate::numeric, 6)::text
                    || ' (' || fx_currency || ' per 1 EUR) of ' || fx_rate_date::text
                    || ' for price of ' || price_date::text
+                   || case when fx_is_divergent
+                           then '; Yahoo close ' || round(fx_yahoo_rate::numeric, 6)::text
+                                || ' (' || to_char(round(((fx_yahoo_rate / fx_rate - 1) * 100)::numeric, 2), 'SG990.00')
+                                || ' % vs ECB)'
+                           else '' end
                    || case when unit_divisor <> 1
                            then '; ' || quote_unit || ' divided by ' || unit_divisor::text
                            else '' end
@@ -156,7 +169,7 @@ fx_rows as (
 
 glitch_rows as (
     -- every GBp day Yahoo published in pounds and prices_daily_eur multiplied by 100
-    -- own field, so the latest corrected day sits next to the fx_converted row
+    -- own field, so the latest corrected day sits next to the close_eur row
     select e.ticker, 'close_eur_unit' as field, e.price_date as as_of_date,
            'yfinance' as source, 'estimated' as status,
            'gbp_unit_glitch_fixed' as message_code
