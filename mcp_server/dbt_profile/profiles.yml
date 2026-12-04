@@ -1,0 +1,16 @@
+# Read-only dbt profile used by the MCP server's MetricFlow engine only.
+# Every field comes from environment variables that mcp_server/semantic.py
+# sets from READONLY_DATABASE_URL; no credential is stored here.
+analytics_mvp:
+  target: readonly
+  outputs:
+    readonly:
+      type: postgres
+      host: "{{ env_var('MCP_PG_HOST') }}"
+      port: "{{ env_var('MCP_PG_PORT') | int }}"
+      user: "{{ env_var('MCP_PG_USER') }}"
+      pass: "{{ env_var('MCP_PG_PASSWORD') }}"
+      dbname: "{{ env_var('MCP_PG_DBNAME') }}"
+      schema: public
+      threads: 1
+      sslmode: require
