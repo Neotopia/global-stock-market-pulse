@@ -20,7 +20,7 @@ Orchestrator only: per-source code lives in the ingest/ package.
 An additional, separate step loads long-term prices incrementally with dlt
 (prices_daily_raw, corporate_actions_raw, ingestion_state in dataset pea_raw):
 
-  python3 load_data.py --dlt-prices [--with-europe] [--batch-size 50]
+  python3 load_data.py --dlt-prices [--batch-size 50] [--dry-run]
   python3 load_data.py --full-refresh TICKER    # reload 5 years for one ticker
 
 Weekly fundamentals snapshot (pea_raw.fundamentals_snapshot_raw, appended):
@@ -52,7 +52,12 @@ from ingest.yahoo_prices import (
     PricesSettings,
     build_universe,
     download_prices,
+    make_pipeline,
+    read_asset_tickers,
+    read_states,
     run_prices,
+    select_universe,
+    summarize_universe,
 )
 
 load_dotenv()  # Load DATABASE_URL from .env (never committed — see .gitignore)
@@ -134,13 +139,27 @@ def main() -> None:
 
 # ── dlt incremental prices (additional step) ─────────────────────────────────
 
-def run_dlt_prices(include_europe: bool = False, full_refresh: str | None = None,
-                   batch_size: int = 50) -> None:
-    """Incremental dlt load on the stable universe (SPDR seeds + indices, plus the
-    F1 European list behind a flag). Finviz picks change daily, so they stay out."""
+def run_dlt_prices(full_refresh: str | None = None, batch_size: int = 50,
+                   dry_run: bool = False) -> None:
+    """Incremental dlt load on the stable universe: SPDR seeds + indices, FX rates,
+    and the stocks and ETFs of dim_asset. Finviz picks change daily, so they stay out.
+    `dry_run` logs the universe counts and loads nothing."""
     settings = PricesSettings(batch_size=batch_size)
-    tickers = [] if full_refresh else build_universe(get_static_tickers() + INDICES, include_europe)
-    run_prices(tickers, settings=settings, full_refresh_ticker=full_refresh)
+    if full_refresh:
+        run_prices([], settings=settings, full_refresh_ticker=full_refresh)
+        return
+    pipeline = make_pipeline(settings=settings)
+    base = get_static_tickers() + INDICES
+    if dry_run:
+        assets = read_asset_tickers(pipeline)
+        universe = select_universe(base, assets)
+        s = summarize_universe(universe, base, assets, read_states(pipeline))
+        logger.info("dlt universe (dry run): %d tickers — %d US base, %d FX, %d dim_asset; "
+                    "%d new (5-year history), %d incremental",
+                    s.total, s.base, s.fx, s.assets, s.new, s.known)
+        return
+    tickers = build_universe(base, pipeline)
+    run_prices(tickers, pipeline=pipeline, settings=settings)
 
 
 def _utc_now() -> datetime:
@@ -158,8 +177,8 @@ def cli(argv: list[str] | None = None) -> int:
                       help="snapshot Yahoo fundamentals for dim_asset stocks and ETFs")
     mode.add_argument("--fundamentals-if-due", action="store_true",
                       help="same, but only on Monday (UTC): the first scheduled run of the week")
-    parser.add_argument("--with-europe", action="store_true",
-                        help="add scripts/feasibility/f1_tickers_europe.txt (off by default)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="with --dlt-prices: log the universe counts, load nothing")
     parser.add_argument("--batch-size", type=int, default=50)
     args = parser.parse_args(argv)
     if args.fundamentals or args.fundamentals_if_due:
@@ -168,7 +187,7 @@ def cli(argv: list[str] | None = None) -> int:
             return 0
         run_fundamentals(settings=FundamentalsSettings(batch_size=args.batch_size))
     elif args.dlt_prices or args.full_refresh:
-        run_dlt_prices(args.with_europe, args.full_refresh, args.batch_size)
+        run_dlt_prices(args.full_refresh, args.batch_size, args.dry_run)
     else:
         main()
     return 0

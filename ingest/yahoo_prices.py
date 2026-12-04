@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 import re
 from os import environ
-from pathlib import Path
 
 import pandas as pd
 
@@ -62,9 +61,9 @@ def download_prices(tickers: list[str], start: date, end: date) -> pd.DataFrame:
 
 logger = logging.getLogger(__name__)
 
-EUROPE_TICKERS_PATH = (
-    Path(__file__).resolve().parents[1] / "scripts" / "feasibility" / "f1_tickers_europe.txt"
-)
+# Stocks and ETFs of the dbt mart dim_asset (STOXX 600 + PEA ETF seed) feed the
+# dlt universe. dbt builds it in the same scheduled run, before the dlt step.
+ASSET_TABLE = "public.dim_asset"
 
 PRICES_TABLE = "prices_daily_raw"
 ACTIONS_TABLE = "corporate_actions_raw"
@@ -96,19 +95,56 @@ class RunReport:
     deactivated: list[str] = field(default_factory=list)
 
 
-def read_ticker_file(path: Path) -> list[str]:
-    """One ticker per line; blanks and # comments ignored."""
-    lines = (line.strip() for line in path.read_text(encoding="utf-8").splitlines())
-    return [line for line in lines if line and not line.startswith("#")]
+def select_universe(base: Iterable[str], asset_tickers: Iterable[str]) -> list[str]:
+    """Tickers for the dlt load, deduplicated in order: the US base (SPDR seeds +
+    indices), the FX rates, then the stocks and ETFs of dim_asset.
+
+    Raises RuntimeError when `asset_tickers` is empty: an empty dim_asset means a
+    broken build, and loading only the small US universe would hide it."""
+    assets = [t for t in asset_tickers if t]
+    if not assets:
+        raise RuntimeError(
+            f"{ASSET_TABLE} returned no stock or ETF ticker: refusing to run the dlt "
+            "load on the US base alone (run dbt build first)"
+        )
+    return list(dict.fromkeys([*base, *FX_TICKERS, *assets]))
 
 
-def build_universe(base: Iterable[str], include_europe: bool = False,
-                   europe_path: Path = EUROPE_TICKERS_PATH) -> list[str]:
-    """Tickers for the dlt load, deduplicated in order. The FX rates are always
-    included, whatever `include_europe` says. The STOXX 600 list replaces the
-    F1 European list in a later lot."""
-    tickers = list(base) + FX_TICKERS + (read_ticker_file(europe_path) if include_europe else [])
-    return list(dict.fromkeys(tickers))
+def read_asset_tickers(pipeline, table: str = ASSET_TABLE) -> list[str]:
+    """Yahoo tickers of the stocks and ETFs in dim_asset. An unreachable database
+    or a missing table raises RuntimeError (no silent fallback)."""
+    try:
+        with pipeline.sql_client() as client:
+            rows = client.execute_sql(
+                f"SELECT ticker FROM {table} WHERE asset_type IN ('stock', 'etf') "
+                "AND ticker IS NOT NULL ORDER BY asset_type DESC, ticker"
+            )
+    except Exception as exc:  # noqa: BLE001 - re-raised with context
+        raise RuntimeError(f"cannot read the dlt universe from {table}: {exc}") from exc
+    return list(dict.fromkeys(r[0] for r in rows or []))
+
+
+def build_universe(base: Iterable[str], pipeline, table: str = ASSET_TABLE) -> list[str]:
+    """US base + FX + dim_asset stocks and ETFs, read from the database."""
+    return select_universe(base, read_asset_tickers(pipeline, table))
+
+
+@dataclass
+class UniverseSummary:
+    total: int
+    base: int
+    fx: int
+    assets: int
+    new: int           # never loaded: 5-year history on the next run
+    known: int         # already in ingestion_state: incremental
+
+
+def summarize_universe(universe: Sequence[str], base: Iterable[str], asset_tickers: Iterable[str],
+                       states: dict[str, TickerState]) -> UniverseSummary:
+    """Counts only, for the dry run."""
+    new = sum(1 for t in universe if t not in states or states[t].last_date is None)
+    return UniverseSummary(len(universe), len(set(base)), len(FX_TICKERS),
+                           len(set(asset_tickers)), new, len(universe) - new)
 
 
 def yfinance_history(ticker: str, start: date, end: date) -> pd.DataFrame:

@@ -13,6 +13,8 @@ from ingest.yahoo_prices import (
     RunReport,
     FX_TICKERS,
     build_universe,
+    select_universe,
+    summarize_universe,
     collect_batch,
     frame_to_rows,
 )
@@ -104,22 +106,40 @@ def test_zero_rows_allowed_when_nothing_requested_or_weekend():
 
 # ── universe ─────────────────────────────────────────────────────────────────
 
-def test_universe_europe_off_by_default(tmp_path):
-    f = tmp_path / "eu.txt"
-    f.write_text("# comment\nAIR.PA\n\nAAPL\n")
-    assert build_universe(["AAPL", "^GSPC", "AAPL"], europe_path=f) == ["AAPL", "^GSPC", *FX_TICKERS]
-    assert build_universe(["AAPL"], True, f) == ["AAPL", *FX_TICKERS, "AIR.PA"]
+def test_universe_is_base_then_fx_then_dim_asset_deduplicated():
+    assert select_universe(["AAPL", "^GSPC", "AAPL"], ["AIR.PA", "AAPL", "CW8.PA"]) == [
+        "AAPL", "^GSPC", *FX_TICKERS, "AIR.PA", "CW8.PA"]
 
 
-def test_default_europe_list_has_650_tickers():
-    assert len(build_universe([], include_europe=True)) == 650 + len(FX_TICKERS)
+def test_empty_dim_asset_fails_loudly():
+    with pytest.raises(RuntimeError, match="no stock or ETF"):
+        select_universe(["AAPL", "^GSPC"], [])
+    with pytest.raises(RuntimeError, match="no stock or ETF"):
+        select_universe(["AAPL"], [None])
+
+
+class BrokenPipeline:
+    def sql_client(self):
+        raise ConnectionError("unreachable")
+
+
+def test_unreachable_dim_asset_fails_loudly():
+    with pytest.raises(RuntimeError, match="cannot read the dlt universe"):
+        build_universe(["AAPL"], BrokenPipeline())
 
 
 def test_fx_rates_always_in_universe_and_not_duplicated():
     assert FX_TICKERS == ["EURUSD=X", "EURGBP=X", "EURCHF=X", "EURSEK=X",
                           "EURDKK=X", "EURNOK=X", "EURPLN=X"]
-    assert build_universe([]) == FX_TICKERS
-    assert build_universe(["EURUSD=X", "AAPL"]).count("EURUSD=X") == 1
+    assert select_universe(["EURUSD=X", "AAPL"], ["AIR.PA"]).count("EURUSD=X") == 1
+
+
+def test_summary_counts_new_and_known_tickers():
+    universe = select_universe(["AAPL"], ["AIR.PA", "MC.PA"])
+    states = {"AAPL": st.TickerState("AAPL", WED), "MC.PA": st.TickerState("MC.PA", None, 2)}
+    s = summarize_universe(universe, ["AAPL"], ["AIR.PA", "MC.PA"], states)
+    assert (s.total, s.base, s.fx, s.assets) == (10, 1, 7, 2)
+    assert (s.new, s.known) == (9, 1)
 
 
 # ── frame to rows ─────────────────────────────────────────────────────────────

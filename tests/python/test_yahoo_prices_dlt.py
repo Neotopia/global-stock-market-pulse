@@ -26,10 +26,12 @@ def frame(days, close):
 class FakeYahoo:
     def __init__(self):
         self.calls = []
+        self.starts = {}
         self.data = {}
 
     def __call__(self, ticker, start, end):
         self.calls.append(ticker)
+        self.starts[ticker] = start
         f = self.data.get(ticker, pd.DataFrame())
         return f[(f.index.date >= start) & (f.index.date <= end)] if not f.empty else f
 
@@ -119,3 +121,23 @@ def test_outage_that_deactivated_every_ticker_turns_the_run_red(pipeline):
             run(pipeline, FakeYahoo(), WED)
     with pytest.raises(RuntimeError, match="every ticker .* inactive"):
         run(pipeline, FakeYahoo(), WED)
+
+
+def test_ticker_added_to_universe_gets_five_years_others_stay_incremental(pipeline):
+    fake = FakeYahoo()
+    fake.data["AAA"] = frame(["2026-11-23", "2026-11-24"], 10.0)
+    run(pipeline, fake, TUE, tickers=("AAA",))
+
+    # dim_asset gains CCC: no ingestion_state row yet, so it starts 5 years back
+    fake.data["AAA"] = frame(["2026-11-23", "2026-11-24", "2026-11-25"], 10.0)
+    fake.data["CCC"] = frame(["2021-11-26", "2026-11-25"], 5.0)
+    fake.calls.clear()
+    run(pipeline, fake, WED, tickers=("AAA", "CCC"))
+    assert fake.calls == ["AAA", "CCC"]
+    assert fake.starts["CCC"] == date(2021, 11, 25)
+    assert fake.starts["AAA"] > date(2026, 11, 1)   # incremental re-read only
+    state = {r[0]: pd.Timestamp(r[1]).date() for r in query(
+        pipeline, "SELECT ticker, last_date FROM {ds}.ingestion_state")}
+    assert state == {"AAA": WED, "CCC": WED}
+    assert query(pipeline, "SELECT count(*) FROM {ds}.prices_daily_raw "
+                           "WHERE ticker = 'CCC'")[0][0] == 2
