@@ -35,6 +35,7 @@ private/
 
 # Agent and evaluation run logs: they may contain personal questions
 eval/runs/
+eval/results/
 logs/agent/
 
 # Local virtual environment
