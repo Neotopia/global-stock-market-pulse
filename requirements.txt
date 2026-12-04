@@ -31,3 +31,6 @@ dbt-postgres==1.11.0
 # Semantic layer (MetricFlow, Apache 2.0; decision 2026-11-26)
 metricflow==0.214.0
 dbt-metricflow==0.16.0
+
+# MCP server for the agent (L6a; MIT, compliance-cleared)
+mcp==2.3.0
