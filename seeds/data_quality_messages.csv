@@ -11,7 +11,9 @@ expense_ratio_missing,expense_ratio,missing,Expense ratio not found in the issue
 etf_kid_stale,expense_ratio,stale,Issuer document checked more than one year ago; values may have changed.
 risk_free_rate_missing,risk_free_rate,missing,"€STR not available for the period; metrics fall back to a 0 % risk-free rate."
 manual_verified,*,verified,Value checked by hand against the source.
-fx_converted,close_eur,reported,"Converted to EUR with the Yahoo rate (units per 1 EUR) and rate date given in detail; the rate may be up to 5 days older than the price."
+fx_converted_ecb,close_eur,reported,"Converted to EUR with the ECB euro reference rate (units per 1 EUR) given in detail. It is a fixing published around 16:00 CET, not the closing rate; the rate may be up to 5 days older than the price."
+fx_converted_yahoo,close_eur,reported,"Converted to EUR with the Yahoo Finance closing rate (units per 1 EUR) given in detail, because the ECB has no reference rate for that currency or date; the rate may be up to 5 days older than the price."
+fx_divergent,close_eur,divergent,"Converted to EUR with the ECB euro reference rate (a fixing published around 16:00 CET, not the close); Yahoo Finance gives a rate more than 1 % away on the same date. Both rates are in detail."
 fx_missing,close_eur,missing,No EUR exchange rate within 5 days of the latest price; the EUR value is left empty.
 quote_unit_unknown,close_eur,missing,Quote unit not in the currency_quote_units seed; the EUR value is left empty.
 gbp_unit_glitch_fixed,close_eur_unit,estimated,"Yahoo published this London price in pounds instead of pence on the date given; it was multiplied by 100 before conversion to EUR."
