@@ -3,7 +3,8 @@
 -- the display joins on ticker and field, and a value with no row here is
 -- 'reported'. When several rules hit the same (ticker, field), the status
 -- precedence in macros/quality_status_rank.sql decides (tested by
--- tests/assert_quality_status_precedence.sql).
+-- tests/assert_quality_status_precedence.sql). `detail` carries the values a
+-- message refers to (FX rate and date for close_eur), null otherwise.
 with assets as (
     select ticker, asset_type
     from {{ ref('dim_asset') }}
@@ -120,6 +121,39 @@ etf_rows as (
     where checked_on < current_date - interval '1 year'
 ),
 
+latest_eur as (
+    select distinct on (e.ticker) e.*
+    from {{ ref('prices_daily_eur') }} e
+    join assets a using (ticker)
+    where e.conversion_status in ('converted', 'fx_missing', 'unit_unknown')
+    order by e.ticker, e.price_date desc
+),
+
+fx_rows as (
+    -- the latest EUR value of each non-EUR line: rate used and its date, or why none
+    select ticker, 'close_eur' as field,
+           case when conversion_status = 'converted' then fx_rate_date else price_date end as as_of_date,
+           'yfinance' as source,
+           case when conversion_status = 'converted' then 'reported' else 'missing' end as status,
+           case conversion_status
+               when 'converted'    then 'fx_converted'
+               when 'fx_missing'   then 'fx_missing'
+               else 'quote_unit_unknown'
+           end as message_code,
+           case conversion_status
+               when 'converted' then
+                   'EUR' || fx_currency || ' ' || round(fx_rate::numeric, 6)::text
+                   || ' (' || fx_currency || ' per 1 EUR) of ' || fx_rate_date::text
+                   || ' for price of ' || price_date::text
+                   || case when unit_divisor <> 1
+                           then '; ' || quote_unit || ' divided by ' || unit_divisor::text
+                           else '' end
+               when 'fx_missing' then 'No EUR' || fx_currency || ' rate within 5 days of ' || price_date::text
+               else 'Quote unit ' || coalesce(quote_unit, '?') || ' not in currency_quote_units'
+           end as detail
+    from latest_eur
+),
+
 estr_rows as (
     -- market-wide row: no €STR in the last 7 days means metrics use a 0 % rate
     select 'ESTR' as ticker, 'risk_free_rate' as field, current_date as as_of_date,
@@ -136,15 +170,17 @@ manual_rows as (
 ),
 
 candidates as (
-    select * from price_rows
-    union all select * from fundamental_rows
-    union all select * from country_rows
-    union all select * from etf_rows
-    union all select * from estr_rows
-    union all select * from manual_rows
+    select *, null::text as detail from price_rows
+    union all select *, null from fundamental_rows
+    union all select *, null from country_rows
+    union all select *, null from etf_rows
+    union all select *, null from estr_rows
+    union all select *, null from manual_rows
+    union all select * from fx_rows
 )
 
 select distinct on (ticker, field)
-    ticker::text, field::text, as_of_date::date, source::text, status::text, message_code::text
+    ticker::text, field::text, as_of_date::date, source::text, status::text, message_code::text,
+    detail::text
 from candidates
 order by ticker, field, {{ quality_status_rank('status') }}, as_of_date desc
