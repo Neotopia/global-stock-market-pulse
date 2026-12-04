@@ -180,6 +180,9 @@ doubles the volume against the subscription limits and keeps the terms
 question open. At C2, plan for the API (≈ $70–150 depending on model and
 passes) or narrow the comparison.
 
+Update 2026-12-04: C1 chose subscription only; the C2 options and
+recommendation are in `docs/study_c2.md`.
+
 ## 9. Recommendation
 
 **Default for C1 (accept or reject):** keep option 1 (MCP + Claude Desktop /
