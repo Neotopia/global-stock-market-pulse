@@ -9,6 +9,13 @@
 -- every value of that snapshot is divided by 100. Same rule, unit-tested, in
 -- ingest/yahoo_fundamentals.py (detect_dividend_yield_unit). The yield is an
 -- estimate from Yahoo, not a computed figure.
+--
+-- Currency rule: `currency` is Yahoo's QUOTE currency (GBp for London), the unit of
+-- the price. Statement amounts (revenue, EBITDA, debt...) are in Yahoo's
+-- financialCurrency, which can differ (a London line reporting in USD). No amount
+-- here is converted to EUR: market_cap stays as Yahoo gives it and the other
+-- fields are ratios. financialCurrency is not ingested yet; any EUR conversion of
+-- a statement amount must ingest it and convert with it, never with `currency`.
 with raw as (
     -- appended table: keep the latest fetch if a ticker was ever loaded twice the same day
     select distinct on (ticker, snapshot_date) *

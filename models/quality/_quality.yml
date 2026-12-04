@@ -7,7 +7,9 @@ models:
       whose value is not a plain raw value. The display joins on ticker and field;
       a value with no row is 'reported'. Status precedence when rules overlap:
       verified (manual_checks) > divergent > missing > stale > estimated > reported.
-      Market-wide rows use ticker 'ESTR' (field risk_free_rate).
+      Market-wide rows use ticker 'ESTR' (field risk_free_rate). Every non-EUR
+      stock / ETF gets a close_eur row for its latest EUR value: the FX rate and
+      its date in detail (fx_converted), or why there is none.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -16,7 +18,7 @@ models:
       - name: ticker
         tests: [not_null]
       - name: field
-        description: "Displayed field: close, price_history, dividend_yield, trailing_pe, sector, legal_country, expense_ratio, other fundamentals, risk_free_rate."
+        description: "Displayed field: close, close_eur, price_history, dividend_yield, trailing_pe, sector, legal_country, expense_ratio, other fundamentals, risk_free_rate."
         tests: [not_null]
       - name: as_of_date
         description: "Date of the value the status describes (last price, snapshot, ETF check date, or the build date)."
@@ -40,6 +42,8 @@ models:
               arguments:
                 to: ref('data_quality_messages')
                 field: message_code
+      - name: detail
+        description: "Values the message refers to, e.g. 'EURGBP 0.85 (GBP per 1 EUR) of 2026-12-03 for price of 2026-12-03; GBp divided by 100'. Null for most rows."
 
   - name: data_completeness
     description: >

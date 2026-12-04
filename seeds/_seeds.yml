@@ -137,3 +137,40 @@ seeds:
         value_seen: text
         result: text
         note: text
+
+  - name: currency_quote_units
+    description: >
+      Yahoo quote unit -> ISO currency and divisor. A price in quote_unit divided by
+      divisor is in currency (GBp 13960 / 100 = 139.60 GBP). Major units map to
+      themselves with divisor 1, so every priced quote unit must have a row
+      (assert_prices_eur_quote_unit_known). Minor units used by Yahoo: GBp/GBX
+      (pence), ZAc (cents), ILA (agorot), KWF (fils).
+    config:
+      column_types:
+        quote_unit: text
+        currency: text
+        divisor: integer
+    columns:
+      - name: quote_unit
+        tests: [not_null, unique]
+      - name: currency
+        tests: [not_null]
+      - name: divisor
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 100, 1000]
+                quote: false
+
+  - name: fx_gap_explanations
+    description: >
+      Known FX gaps: days from gap_from to gap_to where prices in currency have no
+      EUR rate within 5 days, with the reason. Rows here silence
+      assert_prices_eur_fx_coverage for those days; header only until needed.
+    config:
+      column_types:
+        currency: text
+        gap_from: date
+        gap_to: date
+        reason: text

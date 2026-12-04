@@ -6,7 +6,8 @@ models:
       Adjusted daily prices of every dim_asset line, in the listing currency and in
       EUR, plus the risk-free rate of the day. FX rate of the same date, else the last
       known one up to 5 days back, else null (conversion_status = 'fx_missing').
-      London lines quoted in pence are divided by 100. When €STR is missing the
+      Quote unit -> currency and divisor from the currency_quote_units seed (pence
+      /100 etc.); a unit missing from the seed gives conversion_status 'unit_unknown'. When €STR is missing the
       risk-free rate falls back to 0 % and rf_is_fallback is true: metrics must
       show a quality message, never an invented value.
     columns:
@@ -14,22 +15,31 @@ models:
         tests: [not_null]
       - name: price_date
         tests: [not_null]
+      - name: currency
+        description: "Listing currency from dim_asset (composition file)."
       - name: quote_unit
         description: "Unit of adj_close_local: listing currency, or 'GBp' (pence) for London lines."
+      - name: fx_currency
+        description: "ISO currency of quote_unit (from currency_quote_units); the rate used is EUR/fx_currency."
+      - name: unit_divisor
+        description: "adj_close_local / unit_divisor is in fx_currency (100 for pence)."
       - name: adj_close_local
-        description: "Adjusted close in quote_unit (from stg_prices_daily)."
+        description: >
+          LOCAL CURRENCY, secondary: adjusted close in quote_unit (from
+          stg_prices_daily), e.g. pence for London. Not comparable across assets;
+          compare adj_close_eur.
       - name: fx_rate
         description: "Units of the currency per 1 EUR used for the conversion (1 for EUR)."
       - name: fx_rate_date
         description: "Date of the rate used; earlier than price_date when carried forward."
       - name: adj_close_eur
-        description: "Adjusted close in EUR; null when no rate within 5 days or for indices."
+        description: "Adjusted close in EUR, the reporting currency; null when no rate within 5 days, unknown quote unit, or for indices."
       - name: conversion_status
         tests:
           - not_null
           - accepted_values:
               arguments:
-                values: ['eur', 'converted', 'fx_missing', 'no_local_price', 'not_applicable']
+                values: ['eur', 'converted', 'fx_missing', 'unit_unknown', 'no_local_price', 'not_applicable']
       - name: estr_rate_pct
         description: "€STR in percent per year, carried forward up to 5 days; null when missing."
       - name: rf_daily_rate
@@ -42,7 +52,8 @@ unit_tests:
   - name: prices_daily_eur_converts_fixed_inputs
     description: >
       EUR unchanged, USD divided by EURUSD, pence divided by 100 then by EURGBP,
-      a Monday price on the Friday rate, a gap longer than 5 days left null.
+      a Monday price on the Friday rate, a gap longer than 5 days left null,
+      ZAc cents divided by 100 then by EURZAR, an unknown quote unit left null.
     model: prices_daily_eur
     given:
       - input: ref('dim_asset')
@@ -51,6 +62,14 @@ unit_tests:
           - {ticker: CPG.L, asset_type: stock, currency: USD}
           - {ticker: AZN.L, asset_type: stock, currency: GBP}
           - {ticker: ^FTSE, asset_type: index, currency: null}
+          - {ticker: NPN.JO, asset_type: stock, currency: ZAc}
+          - {ticker: XYZ.XX, asset_type: stock, currency: QQQ}
+      - input: ref('currency_quote_units')
+        rows:
+          - {quote_unit: EUR, currency: EUR, divisor: 1}
+          - {quote_unit: USD, currency: USD, divisor: 1}
+          - {quote_unit: GBp, currency: GBP, divisor: 100}
+          - {quote_unit: ZAc, currency: ZAR, divisor: 100}
       - input: ref('stg_prices_daily')
         rows:
           - {ticker: AIR.PA, price_date: '2026-11-23', adj_close: 150}
@@ -58,8 +77,11 @@ unit_tests:
           - {ticker: AZN.L, price_date: '2026-11-23', adj_close: 13960}
           - {ticker: AZN.L, price_date: '2026-11-30', adj_close: 14000}
           - {ticker: ^FTSE, price_date: '2026-11-23', adj_close: 9000}
+          - {ticker: NPN.JO, price_date: '2026-11-23', adj_close: 400000}
+          - {ticker: XYZ.XX, price_date: '2026-11-23', adj_close: 10}
       - input: ref('stg_fx_rates')
         rows:
+          - {currency: ZAR, rate_date: '2026-11-23', rate: 20}
           - {currency: USD, rate_date: '2026-11-23', rate: 1.2}
           - {currency: GBP, rate_date: '2026-11-20', rate: 0.8}
       - input: ref('stg_estr')
@@ -72,3 +94,5 @@ unit_tests:
         - {ticker: AZN.L, price_date: '2026-11-23', adj_close_eur: 174.5, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false}
         - {ticker: AZN.L, price_date: '2026-11-30', adj_close_eur: null, conversion_status: fx_missing, rf_daily_rate: 0, rf_is_fallback: true}
         - {ticker: ^FTSE, price_date: '2026-11-23', adj_close_eur: null, conversion_status: not_applicable, rf_daily_rate: 0.0001, rf_is_fallback: false}
+        - {ticker: NPN.JO, price_date: '2026-11-23', adj_close_eur: 200, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false}
+        - {ticker: XYZ.XX, price_date: '2026-11-23', adj_close_eur: null, conversion_status: unit_unknown, rf_daily_rate: 0.0001, rf_is_fallback: false}
