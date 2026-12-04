@@ -1,0 +1,416 @@
+version: 2
+
+semantic_models:
+  - name: asset_month
+    description: "One row per stock/ETF and month-end: windowed performance, risk, liquidity, cost."
+    model: ref('sem_asset_month')
+    defaults:
+      agg_time_dimension: metric_date
+    entities:
+      - {name: asset_month, type: primary, expr: asset_month_id}
+      - {name: asset, type: foreign, expr: ticker}
+    dimensions:
+      - {name: metric_date, type: time, type_params: {time_granularity: day}}
+    measures:
+      - {name: return_ann_1y, agg: average, expr: return_ann_1y}
+      - {name: volatility_ann_1y, agg: average, expr: volatility_ann_1y}
+      - {name: max_drawdown_1y, agg: average, expr: max_drawdown_1y}
+      - {name: sharpe_1y, agg: average, expr: sharpe_1y}
+      - {name: sortino_1y, agg: average, expr: sortino_1y}
+      - {name: sharpe_1y_rf0, agg: average, expr: sharpe_1y_rf0}
+      - {name: sortino_1y_rf0, agg: average, expr: sortino_1y_rf0}
+      - {name: calmar_1y, agg: average, expr: calmar_1y}
+      - {name: return_ann_3y, agg: average, expr: return_ann_3y}
+      - {name: volatility_ann_3y, agg: average, expr: volatility_ann_3y}
+      - {name: max_drawdown_3y, agg: average, expr: max_drawdown_3y}
+      - {name: sharpe_3y, agg: average, expr: sharpe_3y}
+      - {name: sortino_3y, agg: average, expr: sortino_3y}
+      - {name: sharpe_3y_rf0, agg: average, expr: sharpe_3y_rf0}
+      - {name: sortino_3y_rf0, agg: average, expr: sortino_3y_rf0}
+      - {name: calmar_3y, agg: average, expr: calmar_3y}
+      - {name: return_ann_5y, agg: average, expr: return_ann_5y}
+      - {name: volatility_ann_5y, agg: average, expr: volatility_ann_5y}
+      - {name: max_drawdown_5y, agg: average, expr: max_drawdown_5y}
+      - {name: sharpe_5y, agg: average, expr: sharpe_5y}
+      - {name: sortino_5y, agg: average, expr: sortino_5y}
+      - {name: sharpe_5y_rf0, agg: average, expr: sharpe_5y_rf0}
+      - {name: sortino_5y_rf0, agg: average, expr: sortino_5y_rf0}
+      - {name: calmar_5y, agg: average, expr: calmar_5y}
+      - {name: avg_traded_value_eur_1m, agg: average, expr: avg_traded_value_eur_1m}
+      - {name: expense_ratio, agg: average, expr: expense_ratio}
+  - name: fundamentals_asof
+    description: "Fundamentals as known at each month-end date (last snapshot on or before it)."
+    model: ref('sem_fundamentals_asof')
+    defaults:
+      agg_time_dimension: metric_date
+    entities:
+      - {name: fundamentals_month, type: primary, expr: asset_month_id}
+      - {name: asset, type: foreign, expr: ticker}
+    dimensions:
+      - {name: metric_date, type: time, type_params: {time_granularity: day}}
+      - {name: snapshot_date, type: time, type_params: {time_granularity: day}}
+    measures:
+      - {name: pe_ratio, agg: average, expr: pe_ratio}
+      - {name: dividend_yield, agg: average, expr: dividend_yield}
+      - {name: net_margin, agg: average, expr: net_margin}
+      - {name: debt_to_equity, agg: average, expr: debt_to_equity}
+  - name: asset
+    description: "Assets (stocks, ETFs) and their descriptive attributes."
+    model: ref('dim_asset')
+    entities:
+      - {name: asset, type: primary, expr: ticker}
+    dimensions:
+      - {name: name, type: categorical}
+      - {name: asset_type, type: categorical}
+      - {name: sector, type: categorical}
+      - {name: country, type: categorical}
+      - {name: legal_country, type: categorical}
+      - {name: pea_eligible, type: categorical}
+
+metrics:
+  - name: return_ann_1y
+    label: "Annualised return 1y (EUR)"
+    description: "Annualised total return over 1 year(s) of monthly EUR closes."
+    type: simple
+    type_params:
+      measure: return_ann_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        is_default_variant: true
+  - name: volatility_ann_1y
+    label: "Annualised volatility 1y"
+    description: "Stddev of monthly EUR returns over 1 year(s) x sqrt(12)."
+    type: simple
+    type_params:
+      measure: volatility_ann_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        is_default_variant: false
+  - name: max_drawdown_1y
+    label: "Maximum drawdown 1y"
+    description: "Largest fall from a running peak of month-end EUR closes over 1 year(s) (0 or negative)."
+    type: simple
+    type_params:
+      measure: max_drawdown_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        is_default_variant: false
+  - name: sharpe_1y
+    label: "Sharpe ratio 1y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised volatility over 1 year(s), risk-free estr."
+    type: simple
+    type_params:
+      measure: sharpe_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: false
+  - name: sortino_1y
+    label: "Sortino ratio 1y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 1 year(s), risk-free estr."
+    type: simple
+    type_params:
+      measure: sortino_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: false
+  - name: sharpe_1y_rf0
+    label: "Sharpe ratio 1y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised volatility over 1 year(s), risk-free zero."
+    type: simple
+    type_params:
+      measure: sharpe_1y_rf0
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+  - name: sortino_1y_rf0
+    label: "Sortino ratio 1y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 1 year(s), risk-free zero."
+    type: simple
+    type_params:
+      measure: sortino_1y_rf0
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+  - name: calmar_1y
+    label: "Calmar ratio 1y"
+    description: "Annualised return / |maximum drawdown| over 1 year(s)."
+    type: simple
+    type_params:
+      measure: calmar_1y
+    config:
+      meta:
+        window_years: 1
+        frequency: monthly
+        is_default_variant: false
+  - name: return_ann_3y
+    label: "Annualised return 3y (EUR)"
+    description: "Annualised total return over 3 year(s) of monthly EUR closes. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: return_ann_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: volatility_ann_3y
+    label: "Annualised volatility 3y"
+    description: "Stddev of monthly EUR returns over 3 year(s) x sqrt(12). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: volatility_ann_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: max_drawdown_3y
+    label: "Maximum drawdown 3y"
+    description: "Largest fall from a running peak of month-end EUR closes over 3 year(s) (0 or negative). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: max_drawdown_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: sharpe_3y
+    label: "Sharpe ratio 3y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised volatility over 3 year(s), risk-free estr. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sharpe_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: sortino_3y
+    label: "Sortino ratio 3y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 3 year(s), risk-free estr. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sortino_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: sharpe_3y_rf0
+    label: "Sharpe ratio 3y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised volatility over 3 year(s), risk-free zero. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sharpe_3y_rf0
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: sortino_3y_rf0
+    label: "Sortino ratio 3y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 3 year(s), risk-free zero. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sortino_3y_rf0
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: calmar_3y
+    label: "Calmar ratio 3y"
+    description: "Annualised return / |maximum drawdown| over 3 year(s). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: calmar_3y
+    config:
+      meta:
+        window_years: 3
+        frequency: monthly
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: return_ann_5y
+    label: "Annualised return 5y (EUR)"
+    description: "Annualised total return over 5 year(s) of monthly EUR closes. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: return_ann_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        is_default_variant: true
+        quality_message: price_history_survivorship
+  - name: volatility_ann_5y
+    label: "Annualised volatility 5y"
+    description: "Stddev of monthly EUR returns over 5 year(s) x sqrt(12). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: volatility_ann_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: max_drawdown_5y
+    label: "Maximum drawdown 5y"
+    description: "Largest fall from a running peak of month-end EUR closes over 5 year(s) (0 or negative). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: max_drawdown_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: sharpe_5y
+    label: "Sharpe ratio 5y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised volatility over 5 year(s), risk-free estr. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sharpe_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: sortino_5y
+    label: "Sortino ratio 5y (rf €STR)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 5 year(s), risk-free estr. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sortino_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        risk_free: estr
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: sharpe_5y_rf0
+    label: "Sharpe ratio 5y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised volatility over 5 year(s), risk-free zero. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sharpe_5y_rf0
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: sortino_5y_rf0
+    label: "Sortino ratio 5y (rf 0 %)"
+    description: "Annualised mean monthly excess return / annualised downside deviation over 5 year(s), risk-free zero. Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: sortino_5y_rf0
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        risk_free: zero
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: calmar_5y
+    label: "Calmar ratio 5y"
+    description: "Annualised return / |maximum drawdown| over 5 year(s). Carries the price_history survivorship-bias message."
+    type: simple
+    type_params:
+      measure: calmar_5y
+    config:
+      meta:
+        window_years: 5
+        frequency: monthly
+        is_default_variant: false
+        quality_message: price_history_survivorship
+  - name: avg_traded_value_eur_1m
+    label: "Average daily traded value (EUR, 1 month)"
+    description: "Mean of adjusted EUR close x volume over the calendar month."
+    type: simple
+    type_params:
+      measure: avg_traded_value_eur_1m
+    config:
+      meta:
+        is_default_variant: true
+  - name: expense_ratio
+    label: "ETF expense ratio"
+    description: "Ongoing charges from the issuer document (fraction), current value only."
+    type: simple
+    type_params:
+      measure: expense_ratio
+    config:
+      meta:
+        is_default_variant: true
+  - name: pe_ratio
+    label: "Trailing P/E"
+    description: "Yahoo trailing P/E as known at the date."
+    type: simple
+    type_params:
+      measure: pe_ratio
+    config:
+      meta:
+        is_default_variant: true
+  - name: dividend_yield
+    label: "Dividend yield (estimate)"
+    description: "Yahoo dividend yield estimate (fraction) as known at the date."
+    type: simple
+    type_params:
+      measure: dividend_yield
+    config:
+      meta:
+        is_default_variant: true
+  - name: net_margin
+    label: "Net margin"
+    description: "Yahoo profit margin (fraction) as known at the date."
+    type: simple
+    type_params:
+      measure: net_margin
+    config:
+      meta:
+        is_default_variant: true
+  - name: debt_to_equity
+    label: "Debt / equity"
+    description: "Yahoo debt-to-equity as a ratio (0.8 = 80 %) as known at the date."
+    type: simple
+    type_params:
+      measure: debt_to_equity
+    config:
+      meta:
+        is_default_variant: true
