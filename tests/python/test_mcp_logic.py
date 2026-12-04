@@ -59,20 +59,28 @@ def test_in_filter_and_quote_escaping():
 
 
 def test_default_date_is_pinned_only_without_time():
-    spec = query.validate(["return_ann_1y"], ["asset"])
+    spec = query.validate(["return_ann_1y"], ["asset"], [{"dimension": "asset", "op": "=", "value": "AIR.PA"}])
     assert query.with_default_date(spec, "2026-11-30") == "2026-11-30"
     assert spec.where[-1] == "{{ TimeDimension('metric_time', 'day') }} = '2026-11-30'"
-    spec = query.validate(["return_ann_1y"], ["asset", "metric_time__day"])
-    assert query.with_default_date(spec, "2026-11-30") is None and spec.where == []
+    spec = query.validate(["return_ann_1y"], ["asset", "metric_time__day"], [{"dimension": "asset", "op": "=", "value": "AIR.PA"}])
+    assert query.with_default_date(spec, "2026-11-30") is None and len(spec.where) == 1
 
 
 # ── envelope ────────────────────────────────────────────────────────────────
+TODAY = dt.date(2026, 12, 4)
+ASSETS = [{"ticker": "TTE.PA", "name": "TOTALENERGIES"}, {"ticker": "AIR.PA", "name": "AIRBUS"},
+          {"ticker": "CW8.PA", "name": "AMUNDI MSCI WORLD"}]
+
+
 class FakeBackend:
     def __init__(self, rows):
         self.rows, self.calls = rows, []
 
-    def latest_metric_date(self):
-        return "2026-11-30"
+    def recent_metric_dates(self):
+        return ["2026-12-04", "2026-11-30", "2026-10-30"]  # newest is a partial month
+
+    def asset_names(self):
+        return ASSETS
 
     def query(self, metrics, group_by, where, order_by, limit):
         self.calls.append((metrics, group_by, where, order_by, limit))
@@ -82,29 +90,105 @@ class FakeBackend:
 def test_ranking_envelope_has_criterion_parameters_quality_and_disclaimer():
     rows = [{"asset": "A", "sortino_3y": None}, {"asset": "B", "sortino_3y": 2.0}, {"asset": "C", "sortino_3y": 1.0}]
     be = FakeBackend(rows)
-    out = query.run(be, ["sortino_3y"], ["asset"], [{"dimension": "asset__sector", "op": "=", "value": "Energy"}],
-                    ["-sortino_3y"], 1)
-    assert out["is_ranking"] and out["criterion"] == {"metric": "sortino_3y", "direction": "descending", "then_by": []}
+    out = query.run(be, ["sortino_3y"], ["asset"], [{"dimension": "asset__sector", "op": "=", "value": "Energy"},
+                                                    {"dimension": "asset__pea_eligible", "op": "=", "value": True}],
+                    ["-sortino_3y"], 1, today=TODAY)
+    assert out["is_ranking"] and out["criterion"] == {"metric": "sortino_3y", "direction": "descending", "then_by": ["asset"]}
     assert out["parameters"]["sortino_3y"] == {"window_years": 3, "risk_free": "estr", "frequency": "monthly", "currency": "EUR"}
     assert rules.SURVIVORSHIP_MESSAGE in out["quality_messages"]
     assert any("1 row(s) without a value" in m for m in out["quality_messages"])
     assert out["disclaimer"] == rules.DISCLAIMER and set(out["disclaimer"]) == {"fr", "en"}
     assert out["rows"] == [{"asset": "B", "sortino_3y": 2.0}]  # null dropped, limit applied after
-    assert out["as_of"] == "2026-11-30" and out["universe"] == "asset__sector = Energy"
+    assert out["as_of"] == "2026-11-30" and out["universe"] == "asset__sector = Energy AND asset__pea_eligible = True"
     assert be.calls[0][4] == query.FETCH_CAP  # over-fetch so nulls can be dropped
 
 
 def test_non_ranking_has_no_disclaimer_and_1y_no_survivorship():
-    out = query.run(FakeBackend([{"asset": "A", "return_ann_1y": 0.1}]), ["return_ann_1y"], ["asset"])
+    out = query.run(FakeBackend([{"asset": "A", "return_ann_1y": 0.1}]), ["return_ann_1y"], ["asset"], today=TODAY)
     assert not out["is_ranking"] and "disclaimer" not in out
     assert rules.SURVIVORSHIP_MESSAGE not in out["quality_messages"]
 
 
 def test_grouped_above_asset_says_unweighted_mean():
-    out = query.run(FakeBackend([]), ["dividend_yield"], ["asset__sector"], order_by=["-dividend_yield"])
+    out = query.run(FakeBackend([]), ["dividend_yield"], ["asset__sector"], order_by=["-dividend_yield"], today=TODAY)
     assert any("unweighted mean" in m for m in out["quality_messages"])
     assert any("Estimate from Yahoo" in m for m in out["quality_messages"])
     assert out["parameters"]["dividend_yield"]["currency"] is None
+
+
+# ── smoke-test fixes (2026-12-04) ───────────────────────────────────────────
+def test_ranking_without_universe_filter_uses_the_default_universe():
+    be = FakeBackend([{"asset": "A", "volatility_ann_3y": 0.1}])
+    out = query.run(be, ["volatility_ann_3y"], ["asset"], order_by=["volatility_ann_3y"], today=TODAY)
+    where = be.calls[0][2]
+    assert "{{ Dimension('asset__pea_eligible') }} = true" in where
+    assert "{{ Dimension('asset__asset_type') }} != 'index'" in where
+    assert out["universe"].startswith("PEA-eligible stocks and ETFs, indices excluded")
+
+
+def test_explicit_universe_filter_replaces_the_default():
+    be = FakeBackend([])
+    out = query.run(be, ["volatility_ann_3y"], ["asset"], [{"dimension": "asset__asset_type", "op": "=", "value": "index"}],
+                    today=TODAY)
+    assert not any("pea_eligible" in w for w in be.calls[0][2])
+    assert out["universe"] == "asset__asset_type = index"
+
+
+def test_as_of_is_the_latest_complete_month_end():
+    assert query.latest_complete_month_end(["2026-12-04", "2026-11-30", "2026-11-20"], TODAY) == "2026-11-30"
+    assert query.latest_complete_month_end(["2026-10-30"], dt.date(2026, 11, 1)) == "2026-10-30"
+    be = FakeBackend([{"asset": "A", "return_ann_1y": 0.1}])
+    out = query.run(be, ["return_ann_1y"], ["asset"], today=TODAY)
+    assert out["as_of"] == "2026-11-30"
+    assert "{{ TimeDimension('metric_time', 'day') }} = '2026-11-30'" in be.calls[0][2]
+    assert not any("Partial month" in m for m in out["quality_messages"])
+
+
+def test_explicit_current_month_date_is_labelled_partial():
+    out = query.run(FakeBackend([{"asset": "A", "return_ann_1y": 0.1}]), ["return_ann_1y"], ["asset"],
+                    [{"dimension": "metric_time__day", "op": "=", "value": "2026-12-04"}], today=TODAY)
+    assert out["as_of"] == "2026-12-04"
+    assert any("Partial month" in m and "2026-12-04" in m for m in out["quality_messages"])
+
+
+def test_name_filter_matching_nothing_says_so_and_suggests_names():
+    out = query.run(FakeBackend([]), ["dividend_yield"], ["asset"],
+                    [{"dimension": "asset__name", "op": "=", "value": "TotalEnergies SE"}], today=TODAY)
+    assert out["row_count"] == 0
+    msg = " ".join(out["quality_messages"])
+    assert "No asset matched asset__name = 'TotalEnergies SE'" in msg and "TOTALENERGIES" in msg
+
+
+def test_unknown_ticker_filter_says_out_of_universe():
+    out = query.run(FakeBackend([]), ["pe_ratio"], ["asset"], [{"dimension": "asset", "op": "=", "value": "AAPL"}],
+                    today=TODAY)
+    assert any("No asset matched asset = 'AAPL'" in m and "STOXX 600" in m for m in out["quality_messages"])
+
+
+def test_null_values_outside_rankings_carry_a_missing_message():
+    rows = [{"asset": "CW8.PA", "return_ann_5y": 0.10}, {"asset": "DCAM.PA", "return_ann_5y": None}]
+    out = query.run(FakeBackend(rows), ["return_ann_5y"], ["asset"],
+                    [{"dimension": "asset", "op": "in", "value": ["CW8.PA", "DCAM.PA"]}], today=TODAY)
+    assert not out["is_ranking"]
+    assert any(m.startswith("missing: 1 value(s) of return_ann_5y") and "history shorter than the 5-year window" in m
+               for m in out["quality_messages"])
+
+
+def test_ties_break_on_ticker():
+    be = FakeBackend([])
+    out = query.run(be, ["expense_ratio"], ["asset"], order_by=["expense_ratio"], today=TODAY)
+    assert be.calls[0][3] == ["expense_ratio", "asset"]
+    assert out["criterion"]["then_by"] == ["asset"]
+
+
+def test_date_range_query_shows_the_range():
+    rows = [{"asset": "A", "metric_time__day": "2026-01-30", "return_ann_1y": 0.1},
+            {"asset": "A", "metric_time__day": "2026-10-30", "return_ann_1y": 0.2}]
+    out = query.run(FakeBackend(rows), ["return_ann_1y"], ["asset", "metric_time__day"],
+                    [{"dimension": "asset", "op": "=", "value": "A"},
+                     {"dimension": "metric_time__day", "op": ">=", "value": "2026-01-01"}], today=TODAY)
+    assert out["period"] == {"from": "2026-01-01", "to": "2026-10-30"}
+    assert out["as_of"] == "2026-01-01 to 2026-10-30"
 
 
 def test_disclaimer_drafts_carry_the_advice_boundary():

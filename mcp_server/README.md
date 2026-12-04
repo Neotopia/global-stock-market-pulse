@@ -13,18 +13,51 @@ API key, no paid API. It reads Neon only through the read-only role
 | `list_metrics()` | metric families, variants (window, risk-free, frequency), default | `_semantic.yml` |
 | `list_dimensions()` | group-by and filter dimensions with allowed operators | fixed list |
 | `query_metrics(metrics, group_by, filters, order_by, limit)` | rows plus the ranking envelope | MetricFlow Python API |
-| `get_asset_profile(ticker)` | name, ISIN, country, sector, PEA status, ETF characteristics | `dim_asset`, `etf_pea` |
+| `get_asset_profile(ticker)` | name, ISIN, country, sector, PEA status, ETF characteristics; no numbers (expense ratio via `query_metrics`) | `dim_asset`, `etf_pea` |
 | `explain_metric(name)` | definition, formula, parameters, limits | `docs/metrics.md` |
 | `get_data_quality(ticker, field)` | statuses and messages | `data_quality` |
 | `get_user_profile()` | mode, display preferences, risk profile | `private/agent_profile.json` |
 | `ask_user(question, options, recommended, reason)` | the answer (MCP elicitation) or an instruction to ask in chat | client |
 
 `filters` is a list of `{"dimension", "op", "value"}`, e.g.
-`{"dimension": "asset__pea_eligible", "op": "=", "value": true}`. Without a
-`metric_time__day` filter or group-by, values are at the latest month-end. When
-`order_by` is set the result is a ranking: rows with a null criterion are left out (and
-counted), and the result carries `criterion`, `parameters`, `quality_messages` and the
+`{"dimension": "asset__pea_eligible", "op": "=", "value": true}`. When `order_by` is
+set the result is a ranking: rows with a null criterion are left out (and counted),
+and the result carries `criterion`, `parameters`, `quality_messages` and the
 `disclaimer` (FR and EN) that must close the answer.
+
+### Defaults and messages in `query_metrics`
+
+- **Universe.** Without a filter on `asset`, `asset__pea_eligible` or
+  `asset__asset_type`, the query adds `asset__pea_eligible = true` and
+  `asset__asset_type != index`, and `universe` says "PEA-eligible stocks and ETFs,
+  indices excluded (default universe)". Any filter on those dimensions replaces the
+  default (e.g. `asset__asset_type = index` to rank indices).
+- **As-of date.** Without a `metric_time__day` filter or group-by, values are at the
+  latest *complete* month-end: the latest date before the current month. Month-ends
+  are last trading days (2026-10-30), so they are found this way rather than by
+  calendar. The mart also holds a row for the month in progress (e.g. 2026-12-04);
+  it is **excluded from the default** because a partial month is not comparable with
+  month-end windows. It stays reachable with an explicit date filter, and any value
+  dated in the current month carries a "Partial month" quality message.
+- **Date range.** A time-series query (group-by or range filter on
+  `metric_time__day`) returns `period: {from, to}` (from the filters, else from the
+  rows) and `as_of` as "from to to".
+- **Ties.** A ranking grouped by `asset` breaks ties on the ticker; `criterion.then_by`
+  shows `["asset"]`.
+- **Missing values.** Any null metric value in the returned rows, ranking or not,
+  adds "missing: N value(s) of <metric> are null (history shorter than the N-year
+  window, or no data)".
+- **Nothing matched.** Zero rows add a message; a filter on `asset` or `asset__name`
+  names the value that matched nothing and suggests close tickers or names
+  (case-insensitive, from `dim_asset`).
+
+### Errors
+
+Anticipated errors (unknown metric, dimension, ticker, bad argument) reach the client
+as a tool error with the message, e.g. `Unknown metrics ['sharpe_10y']. See
+list_metrics.` Any database, driver or engine failure is replaced by a fixed
+"Database unavailable" message, in the tool result and in the log, so no host name
+or connection detail leaves the server.
 
 The rules are carried in three places: the server instructions, every tool
 description, and the `pea_rules` prompt (all from `mcp_server/rules.py`).

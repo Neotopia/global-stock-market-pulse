@@ -26,8 +26,11 @@ def anyio_backend():
 
 
 class FakeBackend:
-    def latest_metric_date(self):
-        return "2026-11-30"
+    def recent_metric_dates(self):
+        return ["2026-11-30"]
+
+    def asset_names(self):
+        return [{"ticker": "AIR.PA", "name": "AIRBUS"}]
 
     def query(self, metrics, group_by, where, order_by, limit):
         return [{"asset": "AIR.PA", metrics[0]: 1.5}]
@@ -121,6 +124,50 @@ async def test_ask_user_without_back_channel_falls_back_to_chat(offline):
     assert _data(res)["status"] == "ask_in_chat"
 
 
+# ── errors reach the client (smoke test 2026-12-04) ─────────────────────────
+def _text(res):
+    return res.content[0].text
+
+
+async def test_errors_reach_the_client_with_an_actionable_message(offline):
+    async with Client(srv.server, mode="legacy") as c:
+        bad_metric = await c.call_tool("query_metrics", {"metrics": ["sharpe_10y"]})
+        bad_dim = await c.call_tool("query_metrics", {"metrics": ["sharpe_3y"], "filters": [
+            {"dimension": "asset__risk_profile", "op": "=", "value": "cautious"}]})
+        aapl = await c.call_tool("get_asset_profile", {"ticker": "AAPL"})
+        bad_explain = await c.call_tool("explain_metric", {"name": "sharpe_10y"})
+    assert bad_metric.is_error and "Unknown metrics ['sharpe_10y']. See list_metrics." in _text(bad_metric)
+    assert bad_dim.is_error and "Unknown dimension 'asset__risk_profile'" in _text(bad_dim)
+    assert aapl.is_error and "'AAPL'" in _text(aapl) and "not in the universe" in _text(aapl)
+    assert bad_explain.is_error and "Unknown metric 'sharpe_10y'" in _text(bad_explain)
+
+
+class BrokenBackend(FakeBackend):
+    def recent_metric_dates(self):
+        from mcp_server.semantic import _guarded
+
+        @_guarded
+        def connect():
+            raise RuntimeError('could not translate host name "ep-secret-host.neon.tech" to address')
+
+        return connect()
+
+
+async def test_database_errors_do_not_leak_the_host(offline, monkeypatch):
+    monkeypatch.setattr(srv, "backend", BrokenBackend())
+    async with Client(srv.server, mode="legacy") as c:
+        res = await c.call_tool("query_metrics", {"metrics": ["sharpe_3y"], "group_by": ["asset"]})
+    assert res.is_error and "Database unavailable" in _text(res) and "neon" not in _text(res)
+    log = _log(offline)
+    assert "Database unavailable" in log[0]["error"] and "neon" not in json.dumps(log)
+
+
+async def test_asset_profile_has_no_numbers(offline):
+    async with Client(srv.server, mode="legacy") as c:
+        prof = _data(await c.call_tool("get_asset_profile", {"ticker": "AIR.PA"}))
+    assert "expense_ratio" not in prof and "query_metrics" in prof["numbers"]
+
+
 # ── Neon (read-only role) ───────────────────────────────────────────────────
 def _has_readonly():
     from mcp_server.semantic import ConfigError, readonly_url
@@ -154,7 +201,7 @@ def test_neon_asset_profile_and_quality():
 
     b = Backend()
     p = b.asset_profile("CW8.PA")
-    assert p["isin"] == "LU1681043599" and p["asset_type"] == "etf" and p["expense_ratio"] > 0
+    assert p["isin"] == "LU1681043599" and p["asset_type"] == "etf" and "expense_ratio" not in p
     q = b.data_quality("AIR.PA", "dividend_yield")
     assert q and q[0]["status"] == "estimated" and q[0]["message"]
 
