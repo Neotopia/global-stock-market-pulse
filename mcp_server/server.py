@@ -11,10 +11,11 @@ from typing import Any, Literal
 from pydantic import Field, create_model
 
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import NoBackChannelError
 from mcp_server import catalog, query, rules
 from mcp_server.calllog import CallLogger, query_result
-from mcp_server.semantic import Backend
+from mcp_server.semantic import Backend, ConfigError, DatabaseUnavailable
 from mcp_server.store import JsonProfileStore
 
 server = MCPServer(name="pea-pulse", instructions=rules.SERVER_INSTRUCTIONS, version="0.1.0")
@@ -23,17 +24,32 @@ store = JsonProfileStore()
 logger = CallLogger()
 
 
+class NotFound(LookupError):
+    """An unknown ticker or metric: the message tells the agent what to do next."""
+
+
+def client_message(exc: Exception) -> str:
+    """The text the agent sees and the log keeps. Anticipated errors keep their own
+    message; database errors and crashes get a fixed text that names no host."""
+    if isinstance(exc, (query.ValidationError, NotFound, ValueError)):
+        return str(exc)
+    if isinstance(exc, (DatabaseUnavailable, ConfigError)):
+        return DatabaseUnavailable.MESSAGE
+    return f"Internal error ({type(exc).__name__}); no details are shown."
+
+
 def _logged(tool: str, arguments: dict, fn, summarize=lambda r: None, is_query=False):
     start = time.monotonic()
     try:
         out = fn()
-    except Exception as exc:  # logged, then surfaced to the agent as a tool error
+    except Exception as exc:  # logged, then returned to the agent as a readable tool error
+        message = client_message(exc)
         logger.write(
-            tool=tool, arguments=arguments, ok=False, error=f"{type(exc).__name__}: {exc}",
+            tool=tool, arguments=arguments, ok=False, error=f"{type(exc).__name__}: {message}",
             duration_ms=(time.monotonic() - start) * 1000,
             result=query_result(arguments, None) if is_query else None,
         )
-        raise
+        raise ToolError(message) from None
     logger.write(
         tool=tool, arguments=arguments, ok=True, error=None,
         duration_ms=(time.monotonic() - start) * 1000,
@@ -68,13 +84,20 @@ def query_metrics(
                    lambda: query.run(backend, metrics, group_by, filters, order_by, limit), is_query=True)
 
 
+NUMBERS_NOTE = ("Descriptive fields only. For numbers (expense_ratio, returns, risk, P/E...) call "
+                "query_metrics with a filter {dimension: asset, op: '=', value: <ticker>}.")
+
+
 @server.tool(description=rules.tool_description("get_asset_profile"))
 def get_asset_profile(ticker: str) -> dict:
     def fn():
         profile = backend.asset_profile(ticker)
         if profile is None:
-            raise ValueError(f"Unknown ticker {ticker!r}.")
-        return profile
+            raise NotFound(
+                f"Unknown ticker {ticker!r}: not in the universe (STOXX 600 stocks and PEA ETFs, "
+                "Yahoo tickers such as AIR.PA or CW8.PA). Tell the user it is out of scope."
+            )
+        return {**profile, "numbers": NUMBERS_NOTE}
 
     return _logged("get_asset_profile", {"ticker": ticker}, fn, lambda r: r.get("ticker"))
 
@@ -84,7 +107,7 @@ def explain_metric(name: str) -> dict:
     def fn():
         info = catalog.explain_metric(name)
         if info is None:
-            raise ValueError(f"Unknown metric {name!r}. See list_metrics.")
+            raise NotFound(f"Unknown metric {name!r}. See list_metrics for the names.")
         return info
 
     return _logged("explain_metric", {"name": name}, fn, lambda r: r["name"])
@@ -155,8 +178,8 @@ async def ask_user(question: str, options: list[str], recommended: str | None = 
                 out = {"status": res.action, "instruction": "The user did not answer: ask in chat or stop."}
         return out
     except Exception as exc:
-        error = f"{type(exc).__name__}: {exc}"
-        raise
+        error = f"{type(exc).__name__}: {client_message(exc)}"
+        raise ToolError(client_message(exc)) from None
     finally:
         logger.write(tool="ask_user", arguments=args, ok=error is None, error=error,
                      duration_ms=(time.monotonic() - start) * 1000,

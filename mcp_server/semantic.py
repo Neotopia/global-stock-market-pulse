@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import decimal
+import functools
 import os
 import subprocess
 import sys
@@ -27,6 +28,31 @@ MANIFEST = ROOT / "target" / "semantic_manifest.json"
 
 class ConfigError(RuntimeError):
     """READONLY_DATABASE_URL is missing or unusable."""
+
+
+class DatabaseUnavailable(RuntimeError):
+    """Any connection, driver or engine failure. The original text (which can name the
+    host) stays out of the message, the tool result and the log."""
+
+    MESSAGE = "Database unavailable: the query could not run. Try again later; no details are shown."
+
+    def __init__(self) -> None:
+        super().__init__(self.MESSAGE)
+
+
+def _guarded(fn):
+    """Replace any failure of a database call with DatabaseUnavailable (no chained text)."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except DatabaseUnavailable:
+            raise
+        except Exception:
+            raise DatabaseUnavailable() from None
+
+    return wrapper
 
 
 def readonly_url() -> str:
@@ -120,6 +146,7 @@ class Backend:
             )
         return self._engine
 
+    @_guarded
     def query(self, metrics, group_by, where, order_by, limit) -> list[dict]:
         from metricflow.engine.metricflow_engine import MetricFlowQueryRequest
 
@@ -138,17 +165,24 @@ class Backend:
         cols = list(table.column_names)
         return [{c: _plain(v) for c, v in zip(cols, row)} for row in table.rows]
 
-    def latest_metric_date(self) -> str | None:
-        rows = self.query(["return_ann_1y"], ["metric_time__day"], [], ["-metric_time__day"], 1)
-        return rows[0]["metric_time__day"][:10] if rows else None
+    def recent_metric_dates(self, n: int = 3) -> list[str]:
+        """Most recent metric dates, newest first (the newest can be a partial month)."""
+        rows = self.query(["return_ann_1y"], ["metric_time__day"], [], ["-metric_time__day"], n)
+        return [r["metric_time__day"][:10] for r in rows]
+
+    @_guarded
+    def asset_names(self) -> list[dict]:
+        """Tickers and names of the universe, to suggest close matches."""
+        return self._fetch("select ticker, name from public.dim_asset order by ticker", {})
 
     # ── fixed lookups ───────────────────────────────────────────────────
+    @_guarded
     def asset_profile(self, ticker: str) -> dict | None:
         rows = self._fetch(
             """
             select a.ticker, a.isin, a.name, a.asset_type, a.sector, a.country,
                    a.legal_country, a.currency, a.exchange, a.pea_eligible, a.pea_rule_source,
-                   a.expense_ratio, e.benchmark, e.distribution, e.replication, e.issuer,
+                   e.benchmark, e.distribution, e.replication, e.issuer,
                    e.checked_on as etf_document_checked_on
             from public.dim_asset a
             left join public.etf_pea e on e.ticker = a.ticker
@@ -158,6 +192,7 @@ class Backend:
         )
         return rows[0] if rows else None
 
+    @_guarded
     def data_quality(self, ticker: str, field: str | None) -> list[dict]:
         return self._fetch(
             """

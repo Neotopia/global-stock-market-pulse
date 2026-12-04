@@ -120,7 +120,11 @@ TOOL_DESCRIPTIONS = {
         "latest month-end. A ranking (order_by set) returns criterion, parameters, quality "
         "messages and the disclaimer, which must close the answer verbatim."
     ),
-    "get_asset_profile": "Name, ISIN, country, sector, PEA status and ETF characteristics (expense ratio, benchmark, replication, distribution) of one ticker.",
+    "get_asset_profile": (
+        "Name, ISIN, country, sector, PEA status and ETF characteristics (benchmark, "
+        "replication, distribution, issuer) of one ticker. No numbers: get the expense "
+        "ratio and every other figure from query_metrics."
+    ),
     "explain_metric": "Definition, formula, parameters and limits of one metric, from docs/metrics.md.",
     "get_data_quality": "Data-quality statuses and messages for a ticker, optionally one field (close, dividend_yield, trailing_pe, sector, expense_ratio...).",
     "get_user_profile": "The user's mode (guided/moderate), display preferences and risk profile. The risk profile only pre-selects criteria and recommended options, never assets.",

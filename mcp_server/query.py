@@ -5,6 +5,8 @@ Pure logic; the database call is injected so it can be tested offline.
 
 from __future__ import annotations
 
+import datetime as dt
+import difflib
 import re
 from dataclasses import dataclass, field
 
@@ -22,6 +24,13 @@ FIELD_MESSAGES = {  # per-metric quality messages from seeds/data_quality_messag
     "pe_ratio": "P/E computed by Yahoo Finance over the last 12 months; definition not published.",
     "expense_ratio": "Current value only (not historised), from the issuer's document.",
 }
+DEFAULT_UNIVERSE_FILTERS = [
+    {"dimension": "asset__pea_eligible", "op": "=", "value": True},
+    {"dimension": "asset__asset_type", "op": "!=", "value": "index"},
+]
+DEFAULT_UNIVERSE_LABEL = "PEA-eligible stocks and ETFs, indices excluded (default universe)"
+# A filter on any of these is an explicit universe: the default is not added.
+UNIVERSE_DIMENSIONS = {"asset", "asset__pea_eligible", "asset__asset_type"}
 NON_EUR = {"pe_ratio", "dividend_yield", "net_margin", "debt_to_equity", "expense_ratio"}
 
 
@@ -38,6 +47,7 @@ class QuerySpec:
     limit: int
     where: list[str] = field(default_factory=list)
     has_time: bool = False
+    default_universe: bool = False
 
 
 def _quote(value) -> str:
@@ -95,16 +105,35 @@ def validate(metrics, group_by=None, filters=None, order_by=None, limit=None) ->
         raise ValidationError(f"Unknown group_by {bad}. See list_dimensions.")
     filters = list(filters or [])
     where = [build_where(f) for f in filters]
+    default_universe = not any(f["dimension"] in UNIVERSE_DIMENSIONS for f in filters)
+    if default_universe:
+        where += [build_where(f) for f in DEFAULT_UNIVERSE_FILTERS]
     order_by = list(order_by or [])
     for o in order_by:
         if o.lstrip("-") not in set(metrics) | set(group_by):
             raise ValidationError(f"order_by {o!r} must be one of the queried metrics or group_by items.")
+    if order_by and "asset" in group_by and not any(o.lstrip("-") == "asset" for o in order_by):
+        order_by.append("asset")  # deterministic tie-break, reported in criterion.then_by
     if limit is None:
         limit = DEFAULT_LIMIT
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_LIMIT:
         raise ValidationError(f"limit must be an integer from 1 to {MAX_LIMIT}.")
     has_time = "metric_time__day" in group_by or any(f["dimension"] == "metric_time__day" for f in filters)
-    return QuerySpec(metrics, group_by, filters, order_by, limit, where, has_time)
+    return QuerySpec(metrics, group_by, filters, order_by, limit, where, has_time, default_universe)
+
+
+def month_start(today: dt.date) -> str:
+    return today.replace(day=1).isoformat()
+
+
+def latest_complete_month_end(dates: list[str], today: dt.date) -> str | None:
+    """Latest date before the current month: the last complete month-end.
+
+    Month-ends are the last trading day of the month (2026-10-30), so they are not
+    found by calendar; a row dated in the current month is a partial month.
+    """
+    done = [d[:10] for d in dates if d and d[:10] < month_start(today)]
+    return max(done) if done else None
 
 
 def with_default_date(spec: QuerySpec, latest_date: str | None) -> str | None:
@@ -115,6 +144,51 @@ def with_default_date(spec: QuerySpec, latest_date: str | None) -> str | None:
     if latest_date:
         spec.where.append(build_where({"dimension": "metric_time__day", "op": "=", "value": latest_date}))
     return latest_date
+
+
+def period(spec: QuerySpec, rows: list[dict], as_of: str | None) -> dict | None:
+    """Date range of a time-series query: from the filters, else from the rows."""
+    if not spec.has_time or as_of:
+        return None
+    lo = [f["value"] for f in spec.filters if f["dimension"] == "metric_time__day" and f["op"] in (">=", ">")]
+    hi = [f["value"] for f in spec.filters if f["dimension"] == "metric_time__day" and f["op"] in ("<=", "<")]
+    seen = sorted(str(r["metric_time__day"])[:10] for r in rows if r.get("metric_time__day"))
+    start = max(lo) if lo else (seen[0] if seen else None)
+    end = min(hi) if hi else (seen[-1] if seen else None)
+    return {"from": start, "to": end} if start or end else None
+
+
+def _close(value: str, candidates: list[str], n: int = 5) -> list[str]:
+    by_key = {c.casefold(): c for c in candidates if c}
+    v = value.casefold()
+    hits = [c for k, c in by_key.items() if v in k or k in v]
+    hits += [by_key[k] for k in difflib.get_close_matches(v, by_key, n=n, cutoff=0.6) if by_key[k] not in hits]
+    return hits[:n]
+
+
+def no_match_messages(spec: QuerySpec, assets: list[dict] | None) -> list[str]:
+    """When nothing matched, say which asset or name filter found nothing, with close names."""
+    out = []
+    for f in spec.filters:
+        if f["dimension"] not in ("asset", "asset__name"):
+            continue
+        key = "ticker" if f["dimension"] == "asset" else "name"
+        pool = [a[key] for a in assets or []]
+        values = f["value"] if isinstance(f["value"], list) else [f["value"]]
+        known = {p.casefold() for p in pool}
+        for v in values:
+            if pool and str(v).casefold() in known and str(v) in pool:
+                continue
+            close = _close(str(v), pool) if pool else []
+            hint = f" Close {key}s: {close}." if close else ""
+            if key == "name":
+                hint += " Names are matched exactly as in the index composition (often upper case); a ticker filter (asset) is safer."
+            else:
+                hint += " The universe is STOXX 600 stocks and PEA ETFs (Yahoo tickers such as AIR.PA)."
+            out.append(f"No asset matched {f['dimension']} = {v!r}.{hint}")
+    if not out:
+        out.append("No row matched the filters. Check the values with get_asset_profile or list_dimensions.")
+    return out
 
 
 def post_process(spec: QuerySpec, rows: list[dict]) -> tuple[list[dict], int]:
@@ -128,12 +202,29 @@ def post_process(spec: QuerySpec, rows: list[dict]) -> tuple[list[dict], int]:
     return rows[: spec.limit], excluded
 
 
-def _universe(filters: list[dict]) -> str:
-    parts = [f"{f['dimension']} {f['op']} {f['value']}" for f in filters if f["dimension"] != "metric_time__day"]
-    return " AND ".join(parts) if parts else "all assets (no filter: stocks, ETFs and indices)"
+def _universe(spec: QuerySpec) -> str:
+    parts = [f"{f['dimension']} {f['op']} {f['value']}" for f in spec.filters if f["dimension"] != "metric_time__day"]
+    if spec.default_universe:
+        return " AND ".join([DEFAULT_UNIVERSE_LABEL, *parts])
+    return " AND ".join(parts)
 
 
-def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_nulls: int) -> dict:
+def missing_value_messages(spec: QuerySpec, rows: list[dict]) -> list[str]:
+    known = catalog.metrics()
+    out = []
+    for m in spec.metrics:
+        n = sum(1 for r in rows if m in r and r[m] is None)
+        if not n:
+            continue
+        w = known[m]["window_years"]
+        why = f"history shorter than the {w}-year window, or no data" if w else "no data from the source"
+        out.append(f"missing: {n} value(s) of {m} are null ({why}).")
+    return out
+
+
+def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_nulls: int,
+             today: dt.date | None = None, extra_messages: list[str] | None = None) -> dict:
+    today = today or dt.date.today()
     known = catalog.metrics()
     params = {
         m: {
@@ -152,11 +243,19 @@ def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_null
         messages.append("Grouped above asset: each value is an unweighted mean across assets.")
     if excluded_nulls:
         messages.append(f"{excluded_nulls} row(s) without a value for the criterion were left out of the ranking.")
+    messages += missing_value_messages(spec, rows)
+    rng = period(spec, rows, as_of)
+    dates = [as_of] if as_of else [str(r["metric_time__day"])[:10] for r in rows if r.get("metric_time__day")]
+    partial = sorted({d for d in dates if d >= month_start(today)})
+    if partial:
+        messages.append(f"Partial month: values dated {', '.join(partial)} are not a month-end (month in progress).")
+    messages += extra_messages or []
     out = {
         "rows": rows,
         "row_count": len(rows),
-        "as_of": as_of,
-        "universe": _universe(spec.filters),
+        "as_of": as_of if as_of or not rng else f"{rng['from']} to {rng['to']}",
+        "period": rng,
+        "universe": _universe(spec),
         "parameters": params,
         "quality_messages": messages,
         "is_ranking": bool(spec.order_by),
@@ -176,11 +275,17 @@ def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_null
     return out
 
 
-def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None) -> dict:
+def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None,
+        today: dt.date | None = None) -> dict:
+    today = today or dt.date.today()
     spec = validate(metrics, group_by, filters, order_by, limit)
-    latest = None if spec.has_time else backend.latest_metric_date()
+    latest = None if spec.has_time else latest_complete_month_end(backend.recent_metric_dates(), today)
     as_of = with_default_date(spec, latest)
     fetch_limit = FETCH_CAP if spec.order_by else spec.limit
     rows = backend.query(spec.metrics, spec.group_by, spec.where, spec.order_by, fetch_limit)
     rows, excluded = post_process(spec, rows)
-    return envelope(spec, rows, as_of, excluded)
+    extra = []
+    if not rows and not excluded:
+        asset_filter = any(f["dimension"] in ("asset", "asset__name") for f in spec.filters)
+        extra = no_match_messages(spec, backend.asset_names() if asset_filter else None)
+    return envelope(spec, rows, as_of, excluded, today, extra)
