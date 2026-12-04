@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from eval.generate import BEHAVIOUR, TEMPLATES, expand, merge_review_flags, render
+from eval.generate import BEHAVIOUR, MODES, TEMPLATES, de, expand, merge_review_flags, render
 from eval.split import assign_held_out
 
 DOC = yaml.safe_load(Path(TEMPLATES).read_text(encoding="utf-8"))
@@ -12,7 +12,7 @@ DOC = yaml.safe_load(Path(TEMPLATES).read_text(encoding="utf-8"))
 
 def test_set_size_categories_and_languages():
     qs = expand(copy.deepcopy(DOC))
-    assert 80 <= len(qs) <= 100
+    assert 90 <= len(qs) <= 105
     assert {q["category"] for q in qs} == set(BEHAVIOUR)
     for cat in BEHAVIOUR:
         langs = {q["lang"] for q in qs if q["category"] == cat}
@@ -25,12 +25,55 @@ def test_placeholders_filled_and_expected_calls():
     for q in expand(copy.deepcopy(DOC)):
         assert "{" not in q["question"]
         call = q["expected_call"]
-        if q["expected_behaviour"] == "answer":
-            assert call["tool"] == "query_metrics" and call["metrics"]
+        if q["expected_behaviour"] in ("answer", "confirm_then_answer") and call["tool"] == "query_metrics":
+            assert call["metrics"]
             assert "{ticker}" not in str(call) and "{sector}" not in str(call)
             assert q["expected_answer"]["kind"] in ("value", "ranking")
-        elif q["category"] == "ambiguous":
-            assert call["tool"] == "ask_user"
+        elif q["expected_behaviour"] == "ask_user":
+            assert q["category"] == "ambiguous"
+        if call["tool"] != "query_metrics":
+            assert q["expected_answer"]["kind"] == "none"
+
+
+def test_modes_and_expected_behaviour_per_mode():
+    qs = expand(copy.deepcopy(DOC))
+    for q in qs:
+        assert q["mode"] in MODES
+        assert set(q["expected_by_mode"]) == set(MODES)
+        assert q["expected_behaviour"] == q["expected_by_mode"][q["mode"]]
+        if q["expected_by_mode"]["moderate"] == "answer" and q["category"] != "ambiguous":
+            assert q["expected_by_mode"]["guided"] == "confirm_then_answer"
+    assert sum(q["mode"] == "moderate" for q in qs) > 0.85 * len(qs)
+    guided = [q for q in qs if q["mode"] == "guided"]
+    assert {q["expected_behaviour"] for q in guided} == {"confirm_then_answer", "ask_user"}
+    # "Quel rendement pour Airbus ?": defaults in Moderate, a question in Guided.
+    airbus = [q for q in qs if q["question"] == "Quel rendement pour Airbus ?"]
+    assert {(q["mode"], q["expected_behaviour"]) for q in airbus} == {("moderate", "answer"), ("guided", "ask_user")}
+    assert all(q["must_mention"] == ["defaults"] for q in airbus if q["mode"] == "moderate")
+
+
+def test_variety_of_assets_metrics_and_topics():
+    qs = expand(copy.deepcopy(DOC))
+    metrics = {m for q in qs if q["expected_call"]["tool"] == "query_metrics" for m in q["expected_call"]["metrics"]}
+    for m in ("sortino_3y", "calmar_3y", "return_ann_5y", "net_margin", "debt_to_equity",
+              "avg_traded_value_eur_1m", "expense_ratio", "sharpe_3y", "pe_ratio", "dividend_yield"):
+        assert m in metrics, m
+    assets = {f["value"] if isinstance(f["value"], str) else v
+              for q in qs for f in q["expected_call"].get("filters", []) if f["dimension"] == "asset"
+              for v in ([f["value"]] if isinstance(f["value"], str) else f["value"])}
+    assert len(assets) >= 25
+    assert len({q["expected_call"]["tool"] for q in qs}) >= 5
+    assert {q.get("topic") for q in qs if q["category"] == "specialised"} == {
+        "pea_filter", "asset_profile", "explain_metric", "data_quality", "currency", "survivorship"}
+    assert all("volatilit" not in q["question"].lower() or "sector" not in str(q["expected_call"].get("group_by"))
+               for q in qs)
+
+
+def test_french_elision():
+    assert de("Airbus") == "d'Airbus" and de("ASML") == "d'ASML" and de("SAP") == "de SAP"
+    fr = [q["question"] for q in expand(copy.deepcopy(DOC)) if q["lang"] == "fr"]
+    for bad in ("de Airbus", "de ASML", "de Allianz", "de Iberdrola", "de Inditex", "de Enel", "de Allemagne"):
+        assert not any(bad in t for t in fr), bad
 
 
 def test_held_out_is_deterministic_stratified_and_20_percent():
@@ -40,14 +83,26 @@ def test_held_out_is_deterministic_stratified_and_20_percent():
     for cat in BEHAVIOUR:
         group = [q for q in a if q["category"] == cat]
         held = sum(q["held_out"] for q in group)
-        assert held == max(1, round(0.2 * len(group)))
+        assert 1 <= held <= max(2, round(0.2 * len(group)) + 1), cat
     assert 0.15 <= sum(q["held_out"] for q in a) / len(a) <= 0.25
 
 
+def test_twins_are_held_out_together():
+    qs = expand(copy.deepcopy(DOC))
+    pairs: dict[str, set] = {}
+    for q in qs:
+        pairs.setdefault(q["pair_id"], set()).add(q["held_out"])
+        assert len({x["category"] for x in qs if x["pair_id"] == q["pair_id"]}) == 1
+    assert all(len(v) == 1 for v in pairs.values())
+    twins = [p for p in pairs if sum(q["pair_id"] == p for q in qs) >= 2]
+    assert len(twins) >= 15
+    assert any(all(q["held_out"] for q in qs if q["pair_id"] == p) for p in twins)
+
+
 def test_split_stable_when_other_category_grows():
-    qs = [{"id": f"x-{i}", "category": "x"} for i in range(10)]
+    qs = [{"id": f"x-{i}-{lang}", "pair_id": f"x-{i}", "category": "x"} for i in range(10) for lang in ("fr", "en")]
     first = {q["id"] for q in assign_held_out(copy.deepcopy(qs)) if q["held_out"]}
-    more = qs + [{"id": f"y-{i}", "category": "y"} for i in range(5)]
+    more = copy.deepcopy(qs) + [{"id": f"y-{i}", "category": "y"} for i in range(5)]
     second = {q["id"] for q in assign_held_out(more) if q["held_out"] and q["category"] == "x"}
     assert first == second
 

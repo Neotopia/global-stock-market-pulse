@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     out = {}
     with conn.cursor() as cur:
         for q in load_questions():
-            if q["expected_answer"]["kind"] not in ("value", "ranking"):
+            if q["expected_answer"]["kind"] not in ("value", "ranking") or q["expected_call"]["tool"] != "query_metrics":
                 continue
             sql, cols = expected_sql(q["expected_call"])
             cur.execute(sql)

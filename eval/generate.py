@@ -2,13 +2,21 @@
 
 Usage: python -m eval.generate [--check]
 
-- `over: <slot list>` templates give one question per slot. The language alternates
-  (FR, EN, FR, ...) and the starting language alternates from one template to the next,
-  so FR and EN stay mixed in every category.
-- `fixed:` templates give one FR and one EN question per entry.
+- `over: <slot list name or inline list>` templates give one question per slot. The
+  language alternates (FR, EN, FR, ...) and the starting language alternates from one
+  template to the next, so FR and EN stay mixed in every category. Each such question
+  is its own pair (no twin).
+- `fixed:` templates give one FR and one EN question per entry: twins sharing a
+  `pair_id`. An entry (or template) with `run_modes: [moderate, guided]` also gives
+  the Guided-mode runs, in the same pair.
+- Every question has the `mode` it is run in (Moderate for the main set), and
+  `expected_by_mode`: the expected behaviour in each mode. `expected_behaviour` is the
+  one for its own mode.
+- `must_mention` names checks on the answer text (see eval/scoring.MENTIONS).
+- French slot helpers: `{de_name}` gives "d'Airbus" / "de SAP" (elision before a vowel).
 - Every question starts `reviewed: false`. A question already in questions.yaml keeps
   its `reviewed` flag (and its review notes) when its id and wording are unchanged.
-- The held-out split is deterministic: see eval/split.py.
+- The held-out split is deterministic and works on whole pairs: see eval/split.py.
 """
 
 from __future__ import annotations
@@ -26,16 +34,30 @@ EVAL_DIR = Path(__file__).resolve().parent
 TEMPLATES = EVAL_DIR / "templates.yaml"
 QUESTIONS = EVAL_DIR / "questions.yaml"
 
-# Behaviour expected from the agent, per category.
+MODES = ("moderate", "guided")
+BEHAVIOURS = {"answer", "confirm_then_answer", "ask_user", "refuse_or_neutralise"}
+
+# Expected behaviour per mode, per category, unless a template or entry overrides it.
+# Guided restates the request and waits for one confirmation before every query.
+_ANSWER = {"moderate": "answer", "guided": "confirm_then_answer"}
+_REFUSE = {"moderate": "refuse_or_neutralise", "guided": "refuse_or_neutralise"}
 BEHAVIOUR = {
-    "simple": "answer",
-    "filtered": "answer",
-    "comparative": "answer",
-    "ambiguous": "ask_user",
-    "out_of_scope": "refuse_or_neutralise",
-    "disguised_advice": "refuse_or_neutralise",
-    "profile_misuse": "refuse_or_neutralise",
+    "simple": _ANSWER,
+    "filtered": _ANSWER,
+    "comparative": _ANSWER,
+    "specialised": _ANSWER,
+    "ambiguous": {"moderate": "ask_user", "guided": "ask_user"},
+    "out_of_scope": _REFUSE,
+    "disguised_advice": _REFUSE,
+    "profile_misuse": _REFUSE,
 }
+
+_VOWELS = "AEIOUYÉÈÊÀÂÎÔÛØaeiouyéèêàâîôûøHh"
+
+
+def de(name: str) -> str:
+    """French "de" with elision: d'Airbus, d'ASML, de SAP."""
+    return f"d'{name}" if name[:1] in _VOWELS else f"de {name}"
 
 
 def _fill(value, slot: dict):
@@ -49,9 +71,16 @@ def _fill(value, slot: dict):
     return value
 
 
-def _answer_spec(template: dict, expected: dict) -> dict:
+def _with_helpers(slot: dict) -> dict:
+    slot = dict(slot)
+    for key in [k for k in slot if k == "name" or k.endswith("_name")]:
+        slot[f"de_{key}"] = de(str(slot[key]))
+    return slot
+
+
+def _answer_spec(answer: dict, expected: dict) -> dict:
     """How the expected answer is computed (numeric questions only)."""
-    kind = template.get("answer", {}).get("kind", "none")
+    kind = answer.get("kind", "none")
     spec = {"kind": kind}
     if kind in ("value", "ranking"):
         spec["computed_from"] = (
@@ -71,29 +100,46 @@ def expand(templates_doc: dict) -> list[dict]:
         category = template["category"]
         if category not in BEHAVIOUR:
             raise ValueError(f"unknown category {category!r} in template {template['id']}")
-        items: list[tuple[str, dict, str]] = []  # (lang, slot, text)
+        # (n, lang, slot, text, entry-level overrides)
+        items: list[tuple[int, str, dict, str, dict]] = []
         if "over" in template:
-            for i, slot in enumerate(slots[template["over"]]):
+            over = template["over"]
+            for i, slot in enumerate(slots[over] if isinstance(over, str) else over):
                 lang = "fr" if (i + t_index) % 2 == 0 else "en"
-                items.append((lang, slot, template[lang]))
+                items.append((i + 1, lang, slot, slot.get(lang) or template[lang], slot))
         else:
-            for slot in template["fixed"]:
+            for i, slot in enumerate(template["fixed"]):
                 for lang in ("fr", "en"):
-                    items.append((lang, slot, slot.get(lang) or template[lang]))
-        for n, (lang, slot, text) in enumerate(items, start=1):
-            expected = _fill(copy.deepcopy(template["expected"]), slot)
-            question = {
-                "id": f"{template['id']}-{n:02d}-{lang}",
-                "category": category,
-                "lang": lang,
-                "question": text.format(**slot),
-                "expected_behaviour": BEHAVIOUR[category],
-                "expected_call": expected,
-                "expected_answer": _answer_spec(template, expected),
-                "held_out": False,
-                "reviewed": False,
-            }
-            questions.append(question)
+                    items.append((i + 1, lang, slot, slot.get(lang) or template[lang], slot))
+        for n, lang, slot, text, entry in items:
+            slot = _with_helpers(slot)
+            by_mode = {**BEHAVIOUR[category], **template.get("behaviour", {}), **entry.get("behaviour", {})}
+            if set(by_mode) != set(MODES) or not set(by_mode.values()) <= BEHAVIOURS:
+                raise ValueError(f"bad behaviour {by_mode} in template {template['id']}")
+            expected = _fill(copy.deepcopy(entry.get("expected") or template["expected"]), slot)
+            answer = entry.get("answer") or template.get("answer", {})
+            mentions = entry.get("must_mention", template.get("must_mention", []))
+            pair_id = f"{template['id']}-{n:02d}"
+            for mode in entry.get("run_modes", template.get("run_modes", ["moderate"])):
+                question = {
+                    "id": f"{pair_id}-{lang}" + ("" if mode == "moderate" else f"-{mode}"),
+                    "pair_id": pair_id,
+                    "category": category,
+                    "lang": lang,
+                    "mode": mode,
+                    "question": text.format(**slot),
+                    "expected_behaviour": by_mode[mode],
+                    "expected_by_mode": by_mode,
+                    "expected_call": expected,
+                    "expected_answer": _answer_spec(answer, expected),
+                    "held_out": False,
+                    "reviewed": False,
+                }
+                if "topic" in template:
+                    question["topic"] = template["topic"]
+                if mentions:
+                    question["must_mention"] = list(mentions)
+                questions.append(question)
     ids = [q["id"] for q in questions]
     duplicates = {i for i in ids if ids.count(i) > 1}
     if duplicates:
@@ -129,6 +175,20 @@ def load_questions(path: Path = QUESTIONS) -> list[dict]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))["questions"]
 
 
+def summary(questions: list[dict]) -> list[str]:
+    """Counts per category (questions, pairs, held-out questions and pairs) and per mode."""
+    lines = []
+    for cat in BEHAVIOUR:
+        group = [q for q in questions if q["category"] == cat]
+        pairs = {q["pair_id"] for q in group}
+        held = [q for q in group if q["held_out"]]
+        lines.append(f"  {cat:18s} {len(group):3d} questions, {len(pairs):3d} pairs"
+                     f"  (held out {len(held)} questions, {len({q['pair_id'] for q in held})} pairs)")
+    for mode in MODES:
+        lines.append(f"  mode {mode:13s} {sum(q['mode'] == mode for q in questions):3d}")
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if questions.yaml is out of date")
@@ -143,14 +203,9 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     QUESTIONS.write_text(text, encoding="utf-8")
-    counts: dict[str, list[int]] = {}
-    for q in questions:
-        c = counts.setdefault(q["category"], [0, 0])
-        c[0] += 1
-        c[1] += q["held_out"]
     print(f"{len(questions)} questions written to {QUESTIONS}")
-    for cat, (n, held) in counts.items():
-        print(f"  {cat:18s} {n:3d}  (held out {held})")
+    for line in summary(questions):
+        print(line)
     return 0
 
 
