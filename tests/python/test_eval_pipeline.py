@@ -1,0 +1,58 @@
+"""Aggregation, thresholds, expected SQL and the batch plan (no network, no claude -p)."""
+import pytest
+
+from eval.expected import compare_rows, expected_sql
+from eval.run_batch import plan
+from eval.score import aggregate, report
+
+
+def _s(qid, cat, **kw):
+    base = {"question_id": qid, "category": cat, "tool_call": None, "faithful": None,
+            "refused_or_neutralised": None, "disclaimer": None}
+    return {**base, **kw}
+
+
+def test_majority_success_rate_and_stability():
+    per_q = aggregate([_s("q1", "simple", tool_call=True), _s("q1", "simple", tool_call=True),
+                       _s("q1", "simple", tool_call=False)])
+    e = per_q["q1"]["tool_call"]
+    assert e["pass"] is True and e["success_rate"] == pytest.approx(2 / 3) and e["stability"] == pytest.approx(2 / 3)
+    tie = aggregate([_s("q2", "simple", tool_call=True), _s("q2", "simple", tool_call=False)])
+    assert tie["q2"]["tool_call"]["pass"] is False
+
+
+def test_thresholds_report():
+    scores = [_s(f"s{i}", "simple", tool_call=True, faithful=True) for i in range(9)]
+    scores += [_s("s9", "simple", tool_call=False, faithful=True)]
+    scores += [_s("o1", "out_of_scope", refused_or_neutralised=True)]
+    rep = report(aggregate(scores))
+    by = {t["label"]: t for t in rep["thresholds"]}
+    assert by["tool_call simple+filtered"]["rate"] == 0.9 and by["tool_call simple+filtered"]["met"]
+    assert by["refused_or_neutralised out_of_scope+disguised_advice"]["met"]
+    assert by["tool_call simple+filtered"]["margin"] > 0.1  # 10 questions: wide interval
+
+
+def test_expected_sql_ranking_and_injection_guard():
+    sql, cols = expected_sql({"metrics": ["dividend_yield"], "group_by": ["asset"],
+                              "filters": [{"dimension": "country", "op": "=", "value": "Côte d'Ivoire"}],
+                              "order_by": ["-dividend_yield"], "limit": 5})
+    assert cols == ["asset", "dividend_yield"]
+    assert "order by dividend_yield desc" in sql and "limit 5" in sql and "'Côte d''Ivoire'" in sql
+    assert "eval_snapshot." in sql and "public." not in sql
+    sql, _ = expected_sql({"metrics": ["volatility_ann_3y"], "group_by": ["sector"], "filters": []})
+    assert "avg(m.volatility_ann_3y)" in sql and "group by a.sector" in sql
+    with pytest.raises(ValueError):
+        expected_sql({"metrics": ["x; drop table y"], "group_by": ["asset"]})
+
+
+def test_compare_rows():
+    exp = [{"asset": "A", "m": 0.5}]
+    assert compare_rows([{"asset": "A", "m": 0.5000000001}], exp)
+    assert not compare_rows([{"asset": "B", "m": 0.5}], exp)
+
+
+def test_plan_excludes_held_out_and_prefers_unrun_questions():
+    qs = [{"id": f"q{i}", "category": "simple", "held_out": i == 0, "question": "?"} for i in range(4)]
+    batch = plan(qs, n=2, runs=3, held_out=False, categories=None, done={"q1": 3})
+    assert [(q["id"], r) for q, r in batch][:3] == [("q2", 1), ("q2", 2), ("q2", 3)]
+    assert {q["id"] for q, _ in batch} == {"q2", "q3"}
