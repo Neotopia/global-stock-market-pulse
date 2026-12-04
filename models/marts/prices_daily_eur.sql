@@ -6,6 +6,11 @@
 -- One listing rule on top: dim_asset says GBP for London lines (iShares) but Yahoo
 -- quotes .L stocks in GBp, so GBP + '.L' is read as GBp. A quote unit missing from
 -- the seed is left unconverted (unit_unknown). Indices have no currency.
+-- Yahoo glitch (seen on ROSE.L): a GBp line published in pounds for a few days, so
+-- the price drops by ~100x then comes back. Only for GBp lines, a day priced below
+-- 1/50 of the highest of the 10 previous days, and within 0.5x-2x of it once
+-- multiplied by 100, is read as pounds and multiplied by 100 (unit_glitch_fixed);
+-- data_quality reports each corrected day.
 -- Risk-free rate: €STR carried forward up to 5 days, else 0 % with rf_is_fallback.
 {{ config(indexes=[{'columns': ['ticker', 'price_date'], 'unique': true}]) }}
 
@@ -21,7 +26,7 @@ with assets as (
     from {{ ref('dim_asset') }}
 ),
 
-prices as (
+raw_prices as (
     select
         p.ticker, p.price_date, p.adj_close, a.asset_type, a.currency, a.quote_unit,
         u.currency                                          as fx_currency,
@@ -29,6 +34,28 @@ prices as (
     from {{ ref('stg_prices_daily') }} p
     join assets a on a.ticker = p.ticker
     left join {{ ref('currency_quote_units') }} u on u.quote_unit = a.quote_unit
+),
+
+with_ref as (
+    select *,
+        max(adj_close) over (partition by ticker order by price_date
+                             rows between 10 preceding and 1 preceding) as ref_max
+    from raw_prices
+),
+
+prices as (
+    select
+        ticker, price_date, asset_type, currency, quote_unit, fx_currency, unit_divisor,
+        glitch                                              as unit_glitch_fixed,
+        case when glitch then adj_close * 100 else adj_close end as adj_close
+    from (
+        select *,
+            coalesce(quote_unit = 'GBp'
+                     and ref_max > 0
+                     and adj_close < ref_max / 50
+                     and adj_close * 100 between ref_max * 0.5 and ref_max * 2, false) as glitch
+        from with_ref
+    ) g
 ),
 
 -- each published rate, valid from its date until the next one, at most 5 days on
@@ -72,6 +99,7 @@ select
     p.fx_currency,
     p.unit_divisor,
     p.adj_close                                             as adj_close_local,
+    p.unit_glitch_fixed,
     case when p.fx_currency = 'EUR' then 1 else fx.rate end as fx_rate,
     case when p.fx_currency = 'EUR' then p.price_date else fx.rate_date end as fx_rate_date,
     case

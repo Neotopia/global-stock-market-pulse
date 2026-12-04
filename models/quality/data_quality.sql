@@ -154,6 +154,17 @@ fx_rows as (
     from latest_eur
 ),
 
+glitch_rows as (
+    -- every GBp day Yahoo published in pounds and prices_daily_eur multiplied by 100
+    -- own field, so the latest corrected day sits next to the fx_converted row
+    select e.ticker, 'close_eur_unit' as field, e.price_date as as_of_date,
+           'yfinance' as source, 'estimated' as status,
+           'gbp_unit_glitch_fixed' as message_code
+    from {{ ref('prices_daily_eur') }} e
+    join assets a using (ticker)
+    where e.unit_glitch_fixed
+),
+
 estr_rows as (
     -- market-wide row: no €STR in the last 7 days means metrics use a 0 % rate
     select 'ESTR' as ticker, 'risk_free_rate' as field, current_date as as_of_date,
@@ -174,6 +185,7 @@ candidates as (
     union all select *, null from fundamental_rows
     union all select *, null from country_rows
     union all select *, null from etf_rows
+    union all select *, null from glitch_rows
     union all select *, null from estr_rows
     union all select *, null from manual_rows
     union all select * from fx_rows

@@ -14,3 +14,4 @@ manual_verified,*,verified,Value checked by hand against the source.
 fx_converted,close_eur,reported,"Converted to EUR with the Yahoo rate (units per 1 EUR) and rate date given in detail; the rate may be up to 5 days older than the price."
 fx_missing,close_eur,missing,No EUR exchange rate within 5 days of the latest price; the EUR value is left empty.
 quote_unit_unknown,close_eur,missing,Quote unit not in the currency_quote_units seed; the EUR value is left empty.
+gbp_unit_glitch_fixed,close_eur_unit,estimated,"Yahoo published this London price in pounds instead of pence on the date given; it was multiplied by 100 before conversion to EUR."

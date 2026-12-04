@@ -28,6 +28,8 @@ models:
           LOCAL CURRENCY, secondary: adjusted close in quote_unit (from
           stg_prices_daily), e.g. pence for London. Not comparable across assets;
           compare adj_close_eur.
+      - name: unit_glitch_fixed
+        description: "True when Yahoo published this GBp day in pounds and the price was multiplied by 100 (see the model header)."
       - name: fx_rate
         description: "Units of the currency per 1 EUR used for the conversion (1 for EUR)."
       - name: fx_rate_date
