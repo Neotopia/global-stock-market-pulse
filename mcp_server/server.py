@@ -134,7 +134,7 @@ async def ask_user(question: str, options: list[str], recommended: str | None = 
     start = time.monotonic()
     error = None
     try:
-        if not options or len(options) > 6:
+        if not 2 <= len(options) <= 6:
             raise ValueError("Give 2 to 6 options.")
         if recommended is not None and recommended not in options:
             raise ValueError("recommended must be one of the options.")
