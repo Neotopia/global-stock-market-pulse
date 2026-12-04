@@ -86,6 +86,9 @@ jobs:
       - name: Load long-term prices incrementally (dlt)
         # After the US marts, so a failure here (0 rows on a trading day) turns the run red
         # without blocking the US marts above; runs even when a US step failed.
+        # The universe is read from dim_asset, which `dbt run` above has just rebuilt;
+        # if that build failed, the table from the previous run is still there. An
+        # empty or missing dim_asset fails this step (no fallback to the US base).
         if: ${{ !cancelled() }}
         run: python load_data.py --dlt-prices
 
