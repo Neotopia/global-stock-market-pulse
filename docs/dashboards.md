@@ -21,7 +21,21 @@ explicit criteria; it never ranks assets as a recommendation.
 - Titles describe, never advise: "1-year return (EUR)", not "Best performers".
 - Sorting a table by a column is allowed; no card is titled "top", "best" or "buy".
 - Show a disclaimer text card at the top: "Descriptive data for comparison only.
-  Not investment advice. Past returns do not predict future returns."
+  Not investment advice. Past returns do not predict future returns. Sources: see
+  below." and a sources card with the list under "Data sources".
+
+### Data sources
+
+The same list as the agent's disclaimer (`mcp_server/rules.py`) and the README:
+
+| Data | Source |
+|---|---|
+| Prices, returns, risk measures, traded value | Yahoo Finance prices, converted to EUR with ECB reference rates (Yahoo Finance as fallback) |
+| Risk-free rate (Sharpe, Sortino) | €STR, ECB |
+| P/E, dividend yield, net margin, debt/equity, market cap | Yahoo Finance |
+| ETF expense ratio and characteristics | issuer documents (KID) |
+| Index composition, universe, sector, country | iShares STOXX Europe 600 holdings |
+| ISIN and legal country | GLEIF |
 
 ### Filters (dashboard level)
 

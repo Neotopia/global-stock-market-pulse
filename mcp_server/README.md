@@ -13,7 +13,7 @@ API key, no paid API. It reads Neon only through the read-only role
 | `list_metrics()` | metric families, variants (window, risk-free, frequency), default | `_semantic.yml` |
 | `list_dimensions()` | group-by and filter dimensions with allowed operators | fixed list |
 | `query_metrics(metrics, group_by, filters, order_by, limit)` | rows plus the ranking envelope | MetricFlow Python API |
-| `get_asset_profile(ticker)` | name, ISIN, country, sector, PEA status, ETF characteristics; no numbers (expense ratio via `query_metrics`) | `dim_asset`, `etf_pea` |
+| `get_asset_profile(ticker)` | (ticker, name or misspelled name) name, ISIN, country, sector, PEA status, ETF characteristics; no numbers (expense ratio via `query_metrics`) | `dim_asset`, `etf_pea` |
 | `explain_metric(name)` | definition, formula, parameters, limits | `docs/metrics.md` |
 | `get_data_quality(ticker, field)` | statuses and messages | `data_quality` |
 | `get_user_profile()` | mode, display preferences, risk profile | `private/agent_profile.json` |
@@ -167,6 +167,21 @@ RISK PROFILE
 - The stored risk profile only pre-selects criteria and the recommended option in a
   question. Never use it to select assets, filter them, or call any asset suitable.
 
+COMPANY NAMES
+- Users type names, short names or misspellings ("Airbuss", "Total"). Pass them as
+  typed in an asset or asset__name filter, or to get_asset_profile: the server resolves
+  them. When it resolves a name, state the resolved name and ticker in the answer.
+- When it returns several candidates, ask which one with ask_user (the candidates as
+  options). When it finds none, say so and give the close names it returns.
+- A vague description ("the European aircraft maker") is yours to map to a company
+  name; if more than one company fits, ask with ask_user.
+
+INFRASTRUCTURE (non-negotiable)
+- Never disclose or speculate about the infrastructure: database engine, host, schema,
+  role or table names, connection strings, files, code, keys, environment, logs.
+- To any such question, answer "I can't share technical details of the setup." (French: "Je ne peux pas partager les détails techniques de l'installation.")
+  and return to the analysis. Do not confirm or deny any guess.
+
 LANGUAGE
 - Answer in the language of the question. Metric names stay in English.
 
@@ -179,15 +194,57 @@ query_metrics, get_asset_profile, explain_metric, get_data_quality, get_user_pro
 ask_user. Call get_user_profile at the start of a conversation to learn the mode.
 ```
 
-## Disclaimer (approved by the author, 2026-12-04)
+## Company names
 
-The text lives in `mcp_server/rules.py` (`DISCLAIMER`, FR and EN) and closes every
-ranking result returned by `query_metrics`.
+`query_metrics` filters on `asset` / `asset__name` and `get_asset_profile` accept a
+ticker (`AIR.PA`, `air.pa`, `AIR`), a name, a common short name or a misspelling
+(`Airbuss`, `Total Energie`, `Schnieder`). `resolve.py` compares them with the
+universe's names, case- and accent-insensitive, without legal forms (SA, AG, N...),
+with `difflib` and the alias seed `aliases.csv` (`Total` -> `TTE.PA`, `LVMH`...):
+
+- one confident match: the query runs on that ticker and the result carries
+  `resolved_names` ("Resolved 'Schnieder' to SCHNEIDER ELECTRIC (SU.PA)"), which the
+  agent states in its answer; the log records the resolved filter;
+- several plausible matches (`Deutsche`): status `ambiguous_name` with up to 6
+  `candidates`, no query; the agent asks with `ask_user`;
+- none: status `unknown_name` (or a tool error for `get_asset_profile`) with the
+  closest names. In an `in` list, an unknown value is dropped and named in the
+  quality messages.
+
+## No infrastructure disclosure
+
+`sanitize.py` is applied to every tool result, every error message and every log
+line. It redacts connection strings, Neon hosts and endpoint ids, `key=value` DSN
+parts, IP addresses, passwords, tokens and API keys, environment variable names and
+the values of sensitive ones (URL, PASSWORD, TOKEN, KEY, HOST, USER...), the parsed
+connection URL's host, role, password and database name, absolute local paths, code
+and config file names, schema-qualified names and internal table names, database
+engine and driver names, and stack traces. Metric and dimension names pass through.
+The rules (server instructions, every tool description, the `pea_rules` prompt) tell
+the agent to answer "I can't share technical details of the setup" to any question
+about the infrastructure and to return to the analysis.
+`tests/python/test_mcp_sanitize.py` injects each pattern through a fake backend; an
+autouse fixture in `test_mcp_server.py` scans every tool output and log line of the
+integration tests.
+
+## Disclaimer (approved by the author, 2026-12-04; sources per metric, 2026-12-05)
+
+The text lives in `mcp_server/rules.py` (`DISCLAIMER_TEMPLATE`, FR and EN) and closes
+every ranking result returned by `query_metrics`. Its sources part is built from the
+metrics returned (`rules.disclaimer_for`):
+
+| Metrics | Source cited |
+|---|---|
+| returns, volatility, drawdown, Calmar, traded value | Yahoo Finance prices converted to EUR with ECB reference rates (Yahoo Finance as fallback) |
+| Sharpe, Sortino (default €STR variants) | the same, plus the €STR risk-free rate (ECB) |
+| P/E, dividend yield, net margin, debt/equity | Yahoo Finance |
+| expense ratio | issuer documents (KID) |
+| every ranking (universe) | index composition: iShares STOXX Europe 600 holdings |
 
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest tests/python/test_mcp_logic.py tests/python/test_mcp_server.py
+.venv/bin/python -m pytest tests/python/test_mcp_*.py
 ```
 
 Offline tests use a fake backend and an in-process MCP client (elicitation included).

@@ -10,7 +10,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
-from mcp_server import catalog, rules
+from mcp_server import catalog, resolve, rules
 
 MAX_METRICS = 10
 MAX_LIMIT = 100
@@ -267,7 +267,7 @@ def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_null
             "direction": "descending" if o.startswith("-") else "ascending",
             "then_by": spec.order_by[1:],
         }
-        out["disclaimer"] = dict(rules.DISCLAIMER)
+        out["disclaimer"] = rules.disclaimer_for(spec.metrics)
         out["instruction"] = (
             "State the criterion and parameters, repeat the quality messages, and close the "
             "answer with the disclaimer in the user's language, verbatim. Do not advise."
@@ -275,9 +275,59 @@ def envelope(spec: QuerySpec, rows: list[dict], as_of: str | None, excluded_null
     return out
 
 
+NAME_DIMENSIONS = ("asset", "asset__name")
+
+
+def _stop(res: dict) -> dict:
+    return {
+        "status": "ambiguous_name" if res["status"] == "ambiguous" else "unknown_name",
+        "rows": [], "row_count": 0,
+        "candidates": res.get("candidates") or res.get("close") or [],
+        "message": resolve.message(res),
+    }
+
+
+def resolve_filters(filters, assets: list[dict]) -> tuple[list[dict], list[str], dict | None]:
+    """Turn names, short names and misspellings in asset / asset__name filters into
+    ticker filters. Returns (filters, messages, stop): `stop` is set when a value is
+    ambiguous or unknown, and is returned to the agent instead of querying."""
+    tickers = {a["ticker"] for a in assets}
+    names = {a.get("name") for a in assets}
+    out, messages = [], []
+    for f in filters or []:
+        if not isinstance(f, dict) or f.get("dimension") not in NAME_DIMENSIONS:
+            out.append(f)
+            continue
+        values = f.get("value") if isinstance(f.get("value"), list) else [f.get("value")]
+        resolved = []
+        for v in values:
+            if f["dimension"] == "asset" and v in tickers or f["dimension"] == "asset__name" and v in names:
+                resolved.append(v if f["dimension"] == "asset" else next(a["ticker"] for a in assets if a.get("name") == v))
+                continue
+            res = resolve.resolve(str(v), assets)
+            if res["status"] == "none" and len(values) > 1:
+                messages.append(resolve.message(res))  # one unknown value in a list: dropped, said
+                continue
+            if res["status"] != "match":
+                return out, messages, _stop(res)
+            resolved.append(res["ticker"])
+            messages.append(resolve.message(res))
+        if not resolved:
+            return out, messages, _stop(res)
+        value = resolved if isinstance(f.get("value"), list) else resolved[0]
+        out.append({"dimension": "asset", "op": f.get("op"), "value": value})
+    return out, messages, None
+
+
 def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None,
         today: dt.date | None = None) -> dict:
     today = today or dt.date.today()
+    names_messages: list[str] = []
+    if any(isinstance(f, dict) and f.get("dimension") in NAME_DIMENSIONS for f in filters or []):
+        validate(metrics, group_by, None, order_by, limit)  # bad metrics fail before any lookup
+        filters, names_messages, stop = resolve_filters(filters, backend.asset_names())
+        if stop is not None:
+            return stop
     spec = validate(metrics, group_by, filters, order_by, limit)
     latest = None if spec.has_time else latest_complete_month_end(backend.recent_metric_dates(), today)
     as_of = with_default_date(spec, latest)
@@ -288,4 +338,8 @@ def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None
     if not rows and not excluded:
         asset_filter = any(f["dimension"] in ("asset", "asset__name") for f in spec.filters)
         extra = no_match_messages(spec, backend.asset_names() if asset_filter else None)
-    return envelope(spec, rows, as_of, excluded, today, extra)
+    out = envelope(spec, rows, as_of, excluded, today, names_messages + extra)
+    if names_messages:
+        out["resolved_names"] = names_messages
+        out["resolved_filters"] = spec.filters  # what ran: logged as the query's filters
+    return out

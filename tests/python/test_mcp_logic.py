@@ -151,18 +151,19 @@ def test_explicit_current_month_date_is_labelled_partial():
     assert any("Partial month" in m and "2026-12-04" in m for m in out["quality_messages"])
 
 
-def test_name_filter_matching_nothing_says_so_and_suggests_names():
-    out = query.run(FakeBackend([]), ["dividend_yield"], ["asset"],
+def test_name_filter_is_resolved_to_the_ticker():
+    be = FakeBackend([{"asset": "TTE.PA", "dividend_yield": 0.05}])
+    out = query.run(be, ["dividend_yield"], ["asset"],
                     [{"dimension": "asset__name", "op": "=", "value": "TotalEnergies SE"}], today=TODAY)
-    assert out["row_count"] == 0
-    msg = " ".join(out["quality_messages"])
-    assert "No asset matched asset__name = 'TotalEnergies SE'" in msg and "TOTALENERGIES" in msg
+    assert out["row_count"] == 1 and "TOTALENERGIES (TTE.PA)" in out["resolved_names"][0]
+    assert any("Entity('asset') }} = 'TTE.PA'" in w for w in be.calls[0][2])
 
 
 def test_unknown_ticker_filter_says_out_of_universe():
     out = query.run(FakeBackend([]), ["pe_ratio"], ["asset"], [{"dimension": "asset", "op": "=", "value": "AAPL"}],
                     today=TODAY)
-    assert any("No asset matched asset = 'AAPL'" in m and "STOXX 600" in m for m in out["quality_messages"])
+    assert out["status"] == "unknown_name" and out["row_count"] == 0
+    assert "No asset in the universe" in out["message"] and "STOXX 600" in out["message"]
 
 
 def test_null_values_outside_rankings_carry_a_missing_message():
@@ -185,7 +186,7 @@ def test_date_range_query_shows_the_range():
     rows = [{"asset": "A", "metric_time__day": "2026-01-30", "return_ann_1y": 0.1},
             {"asset": "A", "metric_time__day": "2026-10-30", "return_ann_1y": 0.2}]
     out = query.run(FakeBackend(rows), ["return_ann_1y"], ["asset", "metric_time__day"],
-                    [{"dimension": "asset", "op": "=", "value": "A"},
+                    [{"dimension": "asset", "op": "=", "value": "AIR.PA"},
                      {"dimension": "metric_time__day", "op": ">=", "value": "2026-01-01"}], today=TODAY)
     assert out["period"] == {"from": "2026-01-01", "to": "2026-10-30"}
     assert out["as_of"] == "2026-01-01 to 2026-10-30"

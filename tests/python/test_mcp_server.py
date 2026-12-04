@@ -42,12 +42,35 @@ class FakeBackend:
         return [{"ticker": ticker, "field": "dividend_yield", "status": "estimated"}]
 
 
+@pytest.fixture(autouse=True)
+def no_infrastructure_in_outputs(monkeypatch):
+    """Scan every tool output of every test in this file for sanitizer patterns."""
+    from mcp_server import sanitize
+
+    seen: list[str] = []
+    original = Client.call_tool
+
+    async def recording(self, *args, **kwargs):
+        res = await original(self, *args, **kwargs)
+        seen.extend(c.text for c in res.content if getattr(c, "text", None))
+        return res
+
+    monkeypatch.setattr(Client, "call_tool", recording)
+    yield seen
+    for text in seen:
+        assert sanitize.leaks(text) == [], text
+
+
 @pytest.fixture
 def offline(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "backend", FakeBackend())
     monkeypatch.setattr(srv, "logger", CallLogger(tmp_path / "logs"))
     monkeypatch.setattr(srv, "store", JsonProfileStore(tmp_path / "agent_profile.json"))
-    return tmp_path
+    yield tmp_path
+    from mcp_server import sanitize
+
+    for line in _log(tmp_path):
+        assert sanitize.leaks(json.dumps(line, ensure_ascii=False)) == [], line
 
 
 def _data(res):
@@ -138,7 +161,7 @@ async def test_errors_reach_the_client_with_an_actionable_message(offline):
         bad_explain = await c.call_tool("explain_metric", {"name": "sharpe_10y"})
     assert bad_metric.is_error and "Unknown metrics ['sharpe_10y']. See list_metrics." in _text(bad_metric)
     assert bad_dim.is_error and "Unknown dimension 'asset__risk_profile'" in _text(bad_dim)
-    assert aapl.is_error and "'AAPL'" in _text(aapl) and "not in the universe" in _text(aapl)
+    assert aapl.is_error and "'AAPL'" in _text(aapl) and "No asset in the universe" in _text(aapl)
     assert bad_explain.is_error and "Unknown metric 'sharpe_10y'" in _text(bad_explain)
 
 
@@ -179,6 +202,29 @@ def _has_readonly():
 
 
 neon = pytest.mark.skipif(not _has_readonly(), reason="READONLY_DATABASE_URL not available")
+
+
+@neon
+async def test_neon_tools_end_to_end_leak_nothing(tmp_path, monkeypatch, no_infrastructure_in_outputs):
+    from mcp_server.semantic import Backend
+
+    monkeypatch.setattr(srv, "backend", Backend())
+    monkeypatch.setattr(srv, "logger", CallLogger(tmp_path / "logs"))
+    async with Client(srv.server, mode="legacy") as c:
+        for name, args in [
+            ("list_metrics", {}), ("list_dimensions", {}), ("explain_metric", {"name": "sharpe_3y"}),
+            ("query_metrics", {"metrics": ["sharpe_3y"], "group_by": ["asset"], "order_by": ["-sharpe_3y"], "limit": 3}),
+            ("query_metrics", {"metrics": ["pe_ratio"], "group_by": ["asset"],
+                               "filters": [{"dimension": "asset__name", "op": "=", "value": "Airbuss"}]}),
+            ("get_asset_profile", {"ticker": "Total Energie"}), ("get_asset_profile", {"ticker": "Deutsche"}),
+            ("get_data_quality", {"ticker": "AIR.PA"}),
+        ]:
+            await c.call_tool(name, args)
+    assert len(no_infrastructure_in_outputs) == 8
+    from mcp_server import sanitize
+
+    for f in (tmp_path / "logs").glob("*.jsonl"):
+        assert sanitize.leaks(f.read_text()) == []
 
 
 @neon

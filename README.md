@@ -85,6 +85,30 @@ legal-country mapping (GLEIF), weekly Yahoo fundamentals, the ECB €STR rate,
 `data_quality` / `data_completeness` tables saying how far each value can be
 trusted. Descriptive only: it ranks and compares, it never recommends.
 
+## Data sources
+
+| Data | Source |
+|---|---|
+| Prices, returns, risk measures, traded value | Yahoo Finance prices, converted to EUR with ECB reference rates (Yahoo Finance as fallback) |
+| Risk-free rate (Sharpe, Sortino) | €STR, ECB |
+| P/E, dividend yield, net margin, debt/equity | Yahoo Finance |
+| ETF expense ratio and characteristics | issuer documents (KID) |
+| Index composition (universe, sector, country) | iShares STOXX Europe 600 holdings |
+| ISIN and legal country | GLEIF |
+
+The PEA agent's disclaimer cites, for each ranking, the sources of the metrics it
+returns (`mcp_server/rules.py`); the dashboards use the same list.
+
+## PEA agent: why `ask_user` takes 2 to 6 options
+
+The agent asks clarifying questions through `ask_user`, which shows the options as a
+choice (MCP elicitation) or in chat. It refuses fewer than 2 options: a single option
+is not a question, so the agent should state its assumption instead. It refuses more
+than 6: a longer list is hard to read in a form, pushes the user to pick at random, and
+usually means the question is too vague; the agent should narrow it first (for
+example by country or sector). The same cap keeps the candidates returned for an
+ambiguous company name ("Deutsche") usable as options.
+
 ## Next steps
 
 A semantic layer (MetricFlow) on top of the marts, then a PEA overview mart.

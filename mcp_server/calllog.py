@@ -2,7 +2,7 @@
 
 Shared contract with the eval harness (L6b):
 {"ts", "conversation_id", "tool", "arguments", "ok", "error", "duration_ms",
- "result", "summary"}. `result` is set for query_metrics only:
+ "result", "summary"}. Every line goes through mcp_server.sanitize first. `result` is set for query_metrics only:
 {"metrics", "group_by", "filters", "order_by", "limit", "rows" (<= 50)}; other tools
 log result null and a short `summary` string.
 """
@@ -12,6 +12,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 from pathlib import Path
+
+from mcp_server.sanitize import sanitize
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = ROOT / "logs" / "agent"
@@ -47,6 +49,7 @@ class CallLogger:
             "result": result,
             "summary": summary,
         }
+        entry = sanitize(entry)  # no infrastructure detail in any log line
         self.directory.mkdir(parents=True, exist_ok=True)
         with (self.directory / f"{now:%Y-%m-%d}.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")

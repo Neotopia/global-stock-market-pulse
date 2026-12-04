@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
+from mcp_server.sanitize import register_secret
+
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE_DIR = Path(__file__).resolve().parent / "dbt_profile"
 MANIFEST = ROOT / "target" / "semantic_manifest.json"
@@ -68,12 +70,15 @@ def readonly_url() -> str:
                         break
     if not url:
         raise ConfigError("READONLY_DATABASE_URL is not set.")
+    p = urlparse(url)
+    register_secret(url, p.hostname, p.username, p.password, p.path.lstrip("/"))
     return url
 
 
 def export_profile_env(url: str) -> None:
     """Split the URL into the MCP_PG_* variables the dbt profile reads."""
     p = urlparse(url)
+    register_secret(url, p.hostname, p.username, p.password, p.path.lstrip("/"))
     if p.scheme not in ("postgres", "postgresql") or not p.hostname:
         raise ConfigError("READONLY_DATABASE_URL is not a postgres URL.")
     os.environ.update(

@@ -106,5 +106,5 @@ def explain_metric(name: str) -> dict | None:
         "currency": "EUR" if name not in ("pe_ratio", "net_margin", "debt_to_equity", "dividend_yield", "expense_ratio") else None,
         "parameters": _section("Parameters and named variants"),
         "limits": _section("Limits and biases"),
-        "source": "docs/metrics.md",
+        "source": "project metric documentation",
     }

@@ -13,8 +13,9 @@ from pydantic import Field, create_model
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import NoBackChannelError
-from mcp_server import catalog, query, rules
+from mcp_server import catalog, query, resolve, rules
 from mcp_server.calllog import CallLogger, query_result
+from mcp_server.sanitize import sanitize, sanitize_text
 from mcp_server.semantic import Backend, ConfigError, DatabaseUnavailable
 from mcp_server.store import JsonProfileStore
 
@@ -32,7 +33,7 @@ def client_message(exc: Exception) -> str:
     """The text the agent sees and the log keeps. Anticipated errors keep their own
     message; database errors and crashes get a fixed text that names no host."""
     if isinstance(exc, (query.ValidationError, NotFound, ValueError)):
-        return str(exc)
+        return sanitize_text(str(exc))
     if isinstance(exc, (DatabaseUnavailable, ConfigError)):
         return DatabaseUnavailable.MESSAGE
     return f"Internal error ({type(exc).__name__}); no details are shown."
@@ -50,10 +51,12 @@ def _logged(tool: str, arguments: dict, fn, summarize=lambda r: None, is_query=F
             result=query_result(arguments, None) if is_query else None,
         )
         raise ToolError(message) from None
+    out = sanitize(out)  # every tool result: no infrastructure detail reaches the agent
     logger.write(
         tool=tool, arguments=arguments, ok=True, error=None,
         duration_ms=(time.monotonic() - start) * 1000,
-        result=query_result(arguments, out.get("rows")) if is_query else None,
+        result=query_result({**arguments, "filters": out.get("resolved_filters") or arguments.get("filters")},
+                            out.get("rows")) if is_query else None,
         summary=None if is_query else summarize(out),
     )
     return out
@@ -92,14 +95,22 @@ NUMBERS_NOTE = ("Descriptive fields only. For numbers (expense_ratio, returns, r
 def get_asset_profile(ticker: str) -> dict:
     def fn():
         profile = backend.asset_profile(ticker)
+        note = None
         if profile is None:
-            raise NotFound(
-                f"Unknown ticker {ticker!r}: not in the universe (STOXX 600 stocks and PEA ETFs, "
-                "Yahoo tickers such as AIR.PA or CW8.PA). Tell the user it is out of scope."
-            )
-        return {**profile, "numbers": NUMBERS_NOTE}
+            res = resolve.resolve(ticker, backend.asset_names())
+            if res["status"] == "ambiguous":
+                return {"status": "ambiguous_name", "candidates": res["candidates"], "message": resolve.message(res)}
+            if res["status"] == "none":
+                raise NotFound(resolve.message(res))
+            profile, note = backend.asset_profile(res["ticker"]), resolve.message(res)
+            if profile is None:
+                raise NotFound(resolve.message({**res, "status": "none", "close": []}))
+        out = {**profile, "numbers": NUMBERS_NOTE}
+        if note:
+            out["resolved_name"] = note
+        return out
 
-    return _logged("get_asset_profile", {"ticker": ticker}, fn, lambda r: r.get("ticker"))
+    return _logged("get_asset_profile", {"ticker": ticker}, fn, lambda r: r.get("ticker") or r.get("status"))
 
 
 @server.tool(description=rules.tool_description("explain_metric"))
@@ -176,7 +187,7 @@ async def ask_user(question: str, options: list[str], recommended: str | None = 
                 out = {"status": "answered", "answer": res.data.choice}
             else:
                 out = {"status": res.action, "instruction": "The user did not answer: ask in chat or stop."}
-        return out
+        return sanitize(out)
     except Exception as exc:
         error = f"{type(exc).__name__}: {client_message(exc)}"
         raise ToolError(client_message(exc)) from None
