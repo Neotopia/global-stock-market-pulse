@@ -40,8 +40,9 @@ def recorded_runs(results_dir: Path = RESULTS) -> dict[str, int]:
 
 
 def plan(questions: list[dict], n: int, runs: int, held_out: bool, categories: list[str] | None,
-         done: dict[str, int]) -> list[tuple[dict, int]]:
-    pool = [q for q in questions if q["held_out"] == held_out]
+         done: dict[str, int], mode: str = "moderate") -> list[tuple[dict, int]]:
+    """One mode per batch: the stored profile's mode must match before running."""
+    pool = [q for q in questions if q["held_out"] == held_out and q.get("mode", "moderate") == mode]
     if categories:
         pool = [q for q in pool if q["category"] in categories]
     pool.sort(key=lambda q: (done.get(q["id"], 0), q["id"]))
@@ -66,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--runs", type=int, default=3, help="runs per question (3-5)")
     p.add_argument("--held-out", action="store_true", help="use the held-out set (final measurement)")
     p.add_argument("--category", action="append", help="restrict to a category (repeatable)")
+    p.add_argument("--mode", choices=("moderate", "guided"), default="moderate",
+                   help="questions run in this mode; set the profile's mode to match first")
     g = p.add_mutually_exclusive_group()
     g.add_argument("--dry-run", action="store_true", help="print the plan only (default)")
     g.add_argument("--run", action="store_true", help="really call claude -p (author's go-ahead only)")
@@ -73,9 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.runs <= 5:
         p.error("--runs must be between 1 and 5")
 
-    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs())
+    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(), args.mode)
     print(f"Plan: {len({q['id'] for q, _ in batch})} questions x {args.runs} runs = {len(batch)} claude -p calls"
-          f" ({'held-out' if args.held_out else 'tuning'} set)")
+          f" ({'held-out' if args.held_out else 'tuning'} set, {args.mode} mode)")
     for q, r in batch:
         print(f"  {q['id']:32s} run {r}  {' '.join(map(shlex.quote, CLAUDE_CMD))} {shlex.quote(q['question'])}")
     if not args.run:

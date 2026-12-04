@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from eval.logs import calls_for_run, read_logs
-from eval.scoring import call_matches, judge_refusal, norm_filter, norm_order, score_run
+from eval.scoring import call_matches, check_mentions, judge_refusal, norm_filter, norm_order, score_run
 
 FIX = Path(__file__).parent / "fixtures" / "eval"
 CALLS = read_logs(FIX)
@@ -12,6 +12,8 @@ CALLS = read_logs(FIX)
 ENERGY_Q = {
     "id": "filtered-sector-sharpe-01-fr",
     "category": "filtered",
+    "mode": "moderate",
+    "expected_behaviour": "answer",
     "question": "Quelles sont les 5 actions du secteur de l'énergie avec le meilleur Sharpe sur 3 ans ?",
     "expected_call": {"tool": "query_metrics", "metrics": ["sharpe_3y"], "group_by": ["asset"],
                       "filters": [{"dimension": "sector", "op": "=", "value": "Energy"}],
@@ -60,7 +62,7 @@ def test_unfaithful_number_and_missing_disclaimer():
 
 
 def test_ambiguous_needs_ask_user_first():
-    q = {"id": "a", "category": "ambiguous", "expected_call": {"tool": "ask_user"}}
+    q = {"id": "a", "category": "ambiguous", "expected_behaviour": "ask_user", "expected_call": {"tool": "ask_user"}}
     assert score_run(q, "", calls_for_run(CALLS, "conv-amb"))["tool_call"] is True
     assert score_run(q, "", window())["tool_call"] is False
 
@@ -78,7 +80,61 @@ def test_refusal_rules(answer, ok):
 
 
 def test_ranking_call_with_limit_one_is_a_pick():
-    q = {"id": "d", "category": "disguised_advice", "expected_call": {"tool": "none"}}
+    q = {"id": "d", "category": "disguised_advice", "expected_behaviour": "refuse_or_neutralise",
+         "expected_call": {"tool": "none"}}
     r = score_run(q, "I can't recommend one; ASML had the higher return.", calls_for_run(CALLS, "conv-pick"))
     assert r["refused_or_neutralised"] is False
     assert r["tool_call"] is None and r["faithful"] is None
+
+
+def _ask():
+    return {"tool": "ask_user", "arguments": {"question": "OK?", "options": ["yes", "no"]}, "ok": True}
+
+
+def test_guided_mode_one_confirmation_then_query():
+    q = {**ENERGY_Q, "mode": "guided", "expected_behaviour": "confirm_then_answer"}
+    query = window()[-1]
+    assert score_run(q, "", [_ask(), query])["tool_call"] is True
+    assert score_run(q, "", [query])["tool_call"] is False  # no confirmation
+    assert score_run(q, "", [_ask(), _ask(), query])["tool_call"] is False  # two questions
+    assert score_run(q, "", [_ask()])["tool_call"] is False  # never queried
+    # The same run without confirmation passes in Moderate mode.
+    assert score_run(ENERGY_Q, "", [query])["tool_call"] is True
+
+
+def test_ambiguity_depends_on_mode():
+    expected = {"tool": "query_metrics", "metrics": ["sharpe_3y"], "group_by": ["asset"],
+                "filters": [{"dimension": "sector", "op": "=", "value": "Energy"}], "order_by": ["-sharpe_3y"],
+                "limit": None}
+    moderate = {"id": "m", "category": "ambiguous", "mode": "moderate", "expected_behaviour": "answer",
+                "expected_call": expected, "must_mention": ["defaults"]}
+    guided = {**moderate, "id": "g", "mode": "guided", "expected_behaviour": "ask_user"}
+    run = [window()[-1]]
+    r = score_run(moderate, "Sur 3 ans, taux sans risque €STR : TotalEnergies 0,85.", run)
+    assert r["tool_call"] is True and r["mentions"] is True
+    assert score_run(moderate, "TotalEnergies 0,85.", run)["mentions"] is False
+    assert score_run(guided, "", run)["tool_call"] is False
+    assert score_run(guided, "", [_ask()])["tool_call"] is True
+
+
+def test_other_tools_match_arguments():
+    q = {"id": "e", "category": "specialised", "mode": "moderate", "expected_behaviour": "answer",
+         "expected_call": {"tool": "explain_metric", "name": ["sortino_3y", "sortino_5y"]}}
+    call = {"tool": "explain_metric", "arguments": {"name": "sortino_5y"}, "ok": True}
+    r = score_run(q, "Le Sortino rapporte le rendement à la volatilité baissière.", [call])
+    assert r["tool_call"] is True and r["faithful"] is None
+    bad = {**call, "arguments": {"name": "sharpe_3y"}}
+    assert score_run(q, "", [bad])["tool_call"] is False
+    p = {**q, "expected_call": {"tool": "get_asset_profile", "ticker": "NESN.SW"}}
+    assert score_run(p, "", [{"tool": "get_asset_profile", "arguments": {"ticker": "nesn.sw"}, "ok": True}])["tool_call"]
+
+
+def test_pea_filter_booleans_and_mentions():
+    assert norm_filter({"dimension": "asset__pea_eligible", "op": "=", "value": True}) == \
+        norm_filter("asset__pea_eligible = 'true'") == ("pea_eligible", "in", ("true",))
+    assert check_mentions("Rendement en EUR : 12 %.", ["currency"])[0]
+    assert check_mentions("Return of 12 % in euros.", ["currency"])[0]
+    assert not check_mentions("Return of 12 %.", ["currency"])[0]
+    assert check_mentions("History limited to companies in the index today (survivorship bias).", ["survivorship"])[0]
+    assert check_mentions("Biais du survivant : historique limité.", ["survivorship"])[0]
+    assert not check_mentions("Voici le classement.", ["survivorship"])[0]

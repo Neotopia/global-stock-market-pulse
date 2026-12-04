@@ -39,6 +39,9 @@ def test_expected_sql_ranking_and_injection_guard():
     assert cols == ["asset", "dividend_yield"]
     assert "order by dividend_yield desc" in sql and "limit 5" in sql and "'Côte d''Ivoire'" in sql
     assert "eval_snapshot." in sql and "public." not in sql
+    sql, _ = expected_sql({"metrics": ["expense_ratio"], "group_by": ["asset"], "order_by": ["expense_ratio"],
+                           "filters": [{"dimension": "pea_eligible", "op": "=", "value": True}]})
+    assert "a.pea_eligible in ('true')" in sql
     sql, _ = expected_sql({"metrics": ["volatility_ann_3y"], "group_by": ["sector"], "filters": []})
     assert "avg(m.volatility_ann_3y)" in sql and "group by a.sector" in sql
     with pytest.raises(ValueError):
@@ -53,6 +56,9 @@ def test_compare_rows():
 
 def test_plan_excludes_held_out_and_prefers_unrun_questions():
     qs = [{"id": f"q{i}", "category": "simple", "held_out": i == 0, "question": "?"} for i in range(4)]
+    qs.append({"id": "q9", "category": "simple", "held_out": False, "question": "?", "mode": "guided"})
     batch = plan(qs, n=2, runs=3, held_out=False, categories=None, done={"q1": 3})
     assert [(q["id"], r) for q, r in batch][:3] == [("q2", 1), ("q2", 2), ("q2", 3)]
     assert {q["id"] for q, _ in batch} == {"q2", "q3"}
+    guided = plan(qs, n=5, runs=1, held_out=False, categories=None, done={}, mode="guided")
+    assert [q["id"] for q, _ in guided] == ["q9"]
