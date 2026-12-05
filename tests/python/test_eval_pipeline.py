@@ -2,7 +2,7 @@
 import pytest
 
 from eval.expected import compare_rows, expected_sql
-from eval.run_batch import CLAUDE_CMD, append_record, hit_usage_limit, mcp_config, plan
+from eval.run_batch import recorded_runs, run_dir, CLAUDE_CMD, append_record, hit_usage_limit, mcp_config, plan
 from eval.score import aggregate, report
 
 
@@ -88,3 +88,14 @@ def test_append_record_checks_the_file_grew(tmp_path, monkeypatch):
     monkeypatch.setattr("eval.run_batch.Path.stat", lambda self, **k: real(tmp_path))  # size never matches
     with pytest.raises(RuntimeError):
         append_record(f, {"question_id": "q", "run": 3})
+
+
+def test_tagged_run_is_separate(tmp_path):
+    (tmp_path / "2026-12-05").mkdir()
+    (tmp_path / "2026-12-05" / "runs.jsonl").write_text('{"question_id": "a", "run": 1}\n')
+    assert run_dir(tmp_path, "rerun", "2026-12-05") == tmp_path / "2026-12-05-rerun"
+    assert recorded_runs(tmp_path, "rerun") == {}
+    (tmp_path / "2026-12-05-rerun").mkdir()
+    (tmp_path / "2026-12-05-rerun" / "runs.jsonl").write_text('{"question_id": "b", "run": 1}\n')
+    assert recorded_runs(tmp_path, "rerun") == {"b": 1}
+    assert run_dir(tmp_path, None, "2026-12-05") == tmp_path / "2026-12-05"

@@ -50,9 +50,16 @@ def hit_usage_limit(record: dict) -> bool:
     return record["exit_code"] != 0 and bool(LIMIT_RE.search(str(record["answer"])))
 
 
-def recorded_runs(results_dir: Path = RESULTS) -> dict[str, int]:
+def run_dir(results_dir: Path, tag: str | None, day: str | None = None) -> Path:
+    """Untagged: results/<date>/. Tagged: results/<date>-<tag>/, a separate run that resumes only from itself."""
+    day = day or date.today().isoformat()
+    return results_dir / (f"{day}-{tag}" if tag else day)
+
+
+def recorded_runs(results_dir: Path = RESULTS, tag: str | None = None) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for f in results_dir.glob("*/runs.jsonl"):
+    files = results_dir.glob(f"*-{tag}/runs.jsonl") if tag else results_dir.glob("*/runs.jsonl")
+    for f in files:
         for line in f.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 qid = json.loads(line)["question_id"]
@@ -110,6 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--held-out", action="store_true", help="use the held-out set (final measurement)")
     p.add_argument("--category", action="append", help="restrict to a category (repeatable)")
     p.add_argument("--results-dir", type=Path, default=RESULTS, help="where runs.jsonl is read and written")
+    p.add_argument("--tag", help="separate run: write to and resume from results/<date>-<tag>/ only")
     p.add_argument("--mode", choices=("moderate", "guided"), default="moderate",
                    help="questions run in this mode; set the profile's mode to match first")
     g = p.add_mutually_exclusive_group()
@@ -119,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.runs <= 5:
         p.error("--runs must be between 1 and 5")
 
-    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(args.results_dir), args.mode)
+    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(args.results_dir, args.tag), args.mode)
     print(f"Plan: {len({q['id'] for q, _ in batch})} questions x {args.runs} runs = {len(batch)} claude -p calls"
           f" ({'held-out' if args.held_out else 'tuning'} set, {args.mode} mode)")
     for q, r in batch:
@@ -128,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Dry run: nothing executed. Add --run only with the author's go-ahead.")
         return 0
 
-    out_dir = args.results_dir / date.today().isoformat()
+    out_dir = run_dir(args.results_dir, args.tag)
     out_dir.mkdir(parents=True, exist_ok=True)
     for q, r in batch:
         record = {"question_id": q["id"], "run": r, **run_one(q)}
