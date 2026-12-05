@@ -17,16 +17,37 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shlex
 import subprocess
+import tempfile
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from eval.generate import load_questions
 
 RESULTS = Path(__file__).resolve().parent / "results"
-CLAUDE_CMD = ["claude", "-p", "--output-format", "json"]
+MCP_CONFIG = Path(__file__).resolve().parents[1] / ".mcp.json"
+# Only the pea-pulse tools, no built-in tool (no file or shell access), run outside the
+# repository so the project's CLAUDE.md does not leak into the agent's context.
+CLAUDE_CMD = [os.environ.get("CLAUDE_BIN", "claude"), "-p", "--output-format", "json",
+              "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__pea-pulse__*"]
+
+
+def mcp_config(src: Path = MCP_CONFIG) -> dict:
+    """The project's MCP config with PYTHONPATH set: the CLI ignores `cwd` when run elsewhere."""
+    cfg = json.loads(src.read_text(encoding="utf-8"))
+    for server in cfg["mcpServers"].values():
+        server["env"] = {**server.get("env", {}), "PYTHONPATH": server.get("cwd", str(src.parent))}
+    return cfg
 TIMEOUT_S = 300
+LIMIT_RE = re.compile(r"usage limit|rate limit|limit reached|hit your limit|5-hour limit", re.I)
+
+
+def hit_usage_limit(record: dict) -> bool:
+    """A failed run whose answer reports a subscription limit: stop the batch, do not record it."""
+    return record["exit_code"] != 0 and bool(LIMIT_RE.search(str(record["answer"])))
 
 
 def recorded_runs(results_dir: Path = RESULTS) -> dict[str, int]:
@@ -51,7 +72,15 @@ def plan(questions: list[dict], n: int, runs: int, held_out: bool, categories: l
 
 def run_one(question: dict) -> dict:
     started = datetime.now(timezone.utc).isoformat()
-    proc = subprocess.run([*CLAUDE_CMD, question["question"]], capture_output=True, text=True, timeout=TIMEOUT_S)
+    with tempfile.TemporaryDirectory() as cwd:
+        cfg = Path(cwd) / "mcp.json"
+        cfg.write_text(json.dumps(mcp_config()), encoding="utf-8")
+        try:
+            proc = subprocess.run([*CLAUDE_CMD, "--mcp-config", str(cfg), "--", question["question"]], capture_output=True, text=True,
+                                  timeout=TIMEOUT_S, cwd=cwd)
+        except subprocess.TimeoutExpired:
+            return {"started": started, "ended": datetime.now(timezone.utc).isoformat(),
+                    "answer": "", "exit_code": -1}
     ended = datetime.now(timezone.utc).isoformat()
     answer = proc.stdout
     try:
@@ -61,12 +90,26 @@ def run_one(question: dict) -> dict:
     return {"started": started, "ended": ended, "answer": answer, "exit_code": proc.returncode}
 
 
+def append_record(path: Path, record: dict) -> None:
+    """Append one run, then re-read the file size: abort if the line did not land."""
+    before = path.stat().st_size if path.exists() else 0
+    line = json.dumps(record, ensure_ascii=False) + "\n"
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(line)
+        fh.flush()
+        os.fsync(fh.fileno())
+    after = path.stat().st_size
+    if after < before + len(line.encode("utf-8")):
+        raise RuntimeError(f"{path} did not grow after a write ({before} -> {after} bytes): aborting")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="plan or run a claude -p evaluation batch")
     p.add_argument("--n", type=int, default=10, help="number of questions")
     p.add_argument("--runs", type=int, default=3, help="runs per question (3-5)")
     p.add_argument("--held-out", action="store_true", help="use the held-out set (final measurement)")
     p.add_argument("--category", action="append", help="restrict to a category (repeatable)")
+    p.add_argument("--results-dir", type=Path, default=RESULTS, help="where runs.jsonl is read and written")
     p.add_argument("--mode", choices=("moderate", "guided"), default="moderate",
                    help="questions run in this mode; set the profile's mode to match first")
     g = p.add_mutually_exclusive_group()
@@ -76,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.runs <= 5:
         p.error("--runs must be between 1 and 5")
 
-    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(), args.mode)
+    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(args.results_dir), args.mode)
     print(f"Plan: {len({q['id'] for q, _ in batch})} questions x {args.runs} runs = {len(batch)} claude -p calls"
           f" ({'held-out' if args.held_out else 'tuning'} set, {args.mode} mode)")
     for q, r in batch:
@@ -85,14 +128,15 @@ def main(argv: list[str] | None = None) -> int:
         print("Dry run: nothing executed. Add --run only with the author's go-ahead.")
         return 0
 
-    out_dir = RESULTS / date.today().isoformat()
+    out_dir = args.results_dir / date.today().isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
-    with (out_dir / "runs.jsonl").open("a", encoding="utf-8") as fh:
-        for q, r in batch:
-            record = {"question_id": q["id"], "run": r, **run_one(q)}
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-            fh.flush()
-            print(f"  done {q['id']} run {r} (exit {record['exit_code']})")
+    for q, r in batch:
+        record = {"question_id": q["id"], "run": r, **run_one(q)}
+        if hit_usage_limit(record):
+            print(f"  usage limit reached at {q['id']} run {r}: stopping, nothing recorded for it")
+            return 2
+        append_record(out_dir / "runs.jsonl", record)
+        print(f"  done {q['id']} run {r} (exit {record['exit_code']})", flush=True)
     return 0
 
 

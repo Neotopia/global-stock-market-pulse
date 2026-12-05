@@ -2,7 +2,7 @@
 import pytest
 
 from eval.expected import compare_rows, expected_sql
-from eval.run_batch import plan
+from eval.run_batch import CLAUDE_CMD, append_record, hit_usage_limit, mcp_config, plan
 from eval.score import aggregate, report
 
 
@@ -62,3 +62,29 @@ def test_plan_excludes_held_out_and_prefers_unrun_questions():
     assert {q["id"] for q, _ in batch} == {"q2", "q3"}
     guided = plan(qs, n=5, runs=1, held_out=False, categories=None, done={}, mode="guided")
     assert [q["id"] for q, _ in guided] == ["q9"]
+
+
+def test_claude_cmd_only_pea_pulse_tools_and_limit_detection():
+    assert CLAUDE_CMD[CLAUDE_CMD.index("--tools") + 1] == ""
+    assert "mcp__pea-pulse__*" in CLAUDE_CMD and "--strict-mcp-config" in CLAUDE_CMD
+    assert hit_usage_limit({"exit_code": 1, "answer": "Claude AI usage limit reached|1765000000"})
+    assert not hit_usage_limit({"exit_code": 0, "answer": "The rate limit of ..."})
+    assert not hit_usage_limit({"exit_code": 1, "answer": "timeout"})
+
+
+def test_mcp_config_sets_pythonpath(tmp_path):
+    src = tmp_path / "m.json"
+    src.write_text('{"mcpServers": {"s": {"command": "py", "cwd": "/repo"}}}')
+    assert mcp_config(src)["mcpServers"]["s"]["env"]["PYTHONPATH"] == "/repo"
+
+
+def test_append_record_checks_the_file_grew(tmp_path, monkeypatch):
+    f = tmp_path / "runs.jsonl"
+    append_record(f, {"question_id": "q", "run": 1})
+    append_record(f, {"question_id": "q", "run": 2})
+    assert len(f.read_text().splitlines()) == 2
+    import os as _os
+    real = _os.stat
+    monkeypatch.setattr("eval.run_batch.Path.stat", lambda self, **k: real(tmp_path))  # size never matches
+    with pytest.raises(RuntimeError):
+        append_record(f, {"question_id": "q", "run": 3})
