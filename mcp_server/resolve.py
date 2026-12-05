@@ -75,12 +75,21 @@ def resolve(text: str, assets: list[dict]) -> dict:
     by_ticker = {t.upper(): t for t in names}
     if raw.upper() in by_ticker:
         return {**out, "status": "match", "how": "ticker", **_candidate(by_ticker[raw.upper()], names)}
+    # A short name can be both a ticker stem and an alias or name of another asset
+    # ("ING": ING.WA vs ING Groep INGA.AS): then it is ambiguous, the alias (the main
+    # STOXX 600 listing) first, so the agent asks with ask_user.
     stem = [t for t in names if t.split(".")[0].upper() == raw.upper()]
-    if len(stem) == 1:
-        return {**out, "status": "match", "how": "ticker", **_candidate(stem[0], names)}
+    alias = aliases().get(q) or aliases().get(qc)
+    if stem:
+        named = [t for t, n in names.items() if fold(n) == q or core(n) == qc]
+        ordered = list(dict.fromkeys(([alias] if alias in names else []) + named + sorted(stem)))
+        if len(ordered) == 1:
+            return {**out, "status": "match", "how": "ticker", **_candidate(ordered[0], names)}
+        if len(stem) == 1 or alias in names or named:
+            return {**out, "status": "ambiguous",
+                    "candidates": [_candidate(t, names) for t in ordered[:MAX_CANDIDATES]]}
 
     # 2. Alias seed (common short names: Total, LVMH, L'Oréal...).
-    alias = aliases().get(q) or aliases().get(qc)
     if alias in names:
         return {**out, "status": "match", "how": "alias", **_candidate(alias, names)}
 
