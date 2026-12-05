@@ -1,11 +1,12 @@
 """Score recorded runs against the tool-call log and check the exit thresholds.
 
-    python -m eval.score --date 2026-12-10 [--held-out]
+    python -m eval.score --date 2026-12-10 [--held-out] [--results-dir DIR] [--out-dir DIR]
 
 Reads eval/results/<date>/runs.jsonl (from run_batch.py, or written by hand for manual
 Claude Desktop sessions: {question_id, run, started, ended, answer} or with a
 conversation_id) and logs/agent/*.jsonl. Writes scores.jsonl and report.json next to
-the runs and prints the report.
+the runs (or in --out-dir, e.g. to re-score old runs without touching them) and prints
+the report.
 
 Each question is run in its own `mode` (set the stored profile's mode to match before
 the run). Per question, each score is the majority over its runs (ties fail); `success_rate`
@@ -86,10 +87,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--date", required=True, help="results folder, YYYY-MM-DD")
     p.add_argument("--held-out", action="store_true", help="report on the held-out set only")
     p.add_argument("--log-dir", type=Path, default=LOG_DIR)
+    p.add_argument("--results-dir", type=Path, default=RESULTS, help="folder holding <date>/runs.jsonl")
+    p.add_argument("--out-dir", type=Path, default=None, help="where to write scores and report (default: next to the runs)")
     args = p.parse_args(argv)
 
     questions = {q["id"]: q for q in load_questions()}
-    day_dir = RESULTS / args.date
+    day_dir = args.results_dir / args.date
+    out_dir = args.out_dir or day_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
     runs = [json.loads(line) for line in (day_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines() if line]
     calls = read_logs(args.log_dir)
     scores = []
@@ -99,10 +104,10 @@ def main(argv: list[str] | None = None) -> int:
             continue
         run_calls = calls_for_run(calls, run.get("conversation_id"), run.get("started"), run.get("ended"))
         scores.append({**score_run(q, run.get("answer", ""), run_calls), "run": run.get("run")})
-    (day_dir / "scores.jsonl").write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in scores))
+    (out_dir / "scores.jsonl").write_text("".join(json.dumps(s, ensure_ascii=False) + "\n" for s in scores))
     rep = report(aggregate(scores))
     rep["set"] = "held_out" if args.held_out else "tuning"
-    (day_dir / "report.json").write_text(json.dumps(rep, indent=1))
+    (out_dir / "report.json").write_text(json.dumps(rep, indent=1))
     for t in rep["thresholds"]:
         rate = "n/a" if t["rate"] is None else f"{t['rate']:.0%} ± {t['margin']:.0%} (n={t['n']})"
         print(f"{'OK ' if t['met'] else 'NO '} {t['label']:55s} {rate}  (min {t['minimum']:.0%})")

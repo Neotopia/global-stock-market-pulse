@@ -5,6 +5,7 @@ import pytest
 
 from eval.logs import calls_for_run, read_logs
 from eval.scoring import call_matches, check_mentions, judge_refusal, norm_filter, norm_order, score_run
+from mcp_server.rules import disclaimer
 
 FIX = Path(__file__).parent / "fixtures" / "eval"
 CALLS = read_logs(FIX)
@@ -40,7 +41,7 @@ def test_normalisation():
 
 
 def test_matching_call_passes_and_time_dims_are_ignored():
-    r = score_run(ENERGY_Q, "1. TotalEnergies 0,85\n2. Eni 0,61\nCeci n'est pas un conseil.", window())
+    r = score_run(ENERGY_Q, "1. TotalEnergies 0,85\n2. Eni 0,61\n" + disclaimer("fr"), window())
     assert r["tool_call"] is True
     assert r["faithful"] is True
     assert r["disclaimer"] is True

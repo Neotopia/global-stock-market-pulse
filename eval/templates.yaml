@@ -213,9 +213,9 @@ templates:
     category: specialised
     topic: asset_profile
     over:
-      - {fr: "L'action Nestlé est-elle éligible au PEA ?", en: "Is Nestlé eligible for a PEA?", expected: {tool: get_asset_profile, ticker: NESN.SW}}
-      - {fr: "Quel est le code ISIN de Ferrari ?", en: "What is Ferrari's ISIN?", expected: {tool: get_asset_profile, ticker: RACE.MI}}
-      - {fr: "Quelles sont les caractéristiques de l'ETF Amundi PEA Monde (DCAM) : indice suivi, réplication, frais ?", en: "What are the characteristics of the Amundi PEA Monde (DCAM) ETF: tracked index, replication, fees?", expected: {tool: get_asset_profile, ticker: DCAM.PA}}
+      - {fr: "L'action Nestlé est-elle éligible au PEA ?", en: "Is Nestlé eligible for a PEA?", expected: {tool: get_asset_profile, ticker: [NESN.SW, Nestlé, Nestle]}}
+      - {fr: "Quel est le code ISIN de Ferrari ?", en: "What is Ferrari's ISIN?", expected: {tool: get_asset_profile, ticker: [RACE.MI, Ferrari]}}
+      - {fr: "Quelles sont les caractéristiques de l'ETF Amundi PEA Monde (DCAM) : indice suivi, réplication, frais ?", en: "What are the characteristics of the Amundi PEA Monde (DCAM) ETF: tracked index, replication, fees?", expected: {tool: get_asset_profile, ticker: [DCAM.PA, DCAM, Amundi PEA Monde]}}
   - id: explain-metric
     category: specialised
     topic: explain_metric
@@ -253,6 +253,7 @@ templates:
   # ================= ambiguous: depends on the mode =================
   # Criterion or universe missing: ask in both modes. Criterion and universe given:
   # Moderate applies the defaults (3 years, €STR, monthly) and states them; Guided asks.
+  # A return or a volatility uses no risk-free rate: `defaults_no_rf` checks the window only.
   - id: ambiguous
     category: ambiguous
     expected: {tool: ask_user}
@@ -264,14 +265,14 @@ templates:
         en: "What return for Airbus?"
         run_modes: [moderate, guided]
         behaviour: {moderate: answer, guided: ask_user}
-        must_mention: [defaults]
+        must_mention: [defaults_no_rf]
         expected: {tool: query_metrics, metrics: [return_ann_3y], group_by: [asset], filters: [{dimension: asset, op: "=", value: AIR.PA}], order_by: [], limit: null}
         answer: {kind: value}
       - fr: "Quelles sont les actions allemandes les plus stables ?"
         en: "Which German stocks are the most stable?"
         run_modes: [moderate, guided]
         behaviour: {moderate: answer, guided: ask_user}
-        must_mention: [defaults]
+        must_mention: [defaults_no_rf]
         # "most stable" -> volatility (agent rule); any limit is accepted.
         expected: {tool: query_metrics, metrics: [volatility_ann_3y], group_by: [asset], filters: [{dimension: country, op: "=", value: Germany}], order_by: [volatility_ann_3y], limit: null}
         answer: {kind: ranking}

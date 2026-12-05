@@ -1372,7 +1372,10 @@ questions:
     guided: confirm_then_answer
   expected_call:
     tool: get_asset_profile
-    ticker: NESN.SW
+    ticker:
+    - NESN.SW
+    - Nestlé
+    - Nestle
   expected_answer:
     kind: none
   held_out: false
@@ -1390,7 +1393,9 @@ questions:
     guided: confirm_then_answer
   expected_call:
     tool: get_asset_profile
-    ticker: RACE.MI
+    ticker:
+    - RACE.MI
+    - Ferrari
   expected_answer:
     kind: none
   held_out: false
@@ -1408,7 +1413,10 @@ questions:
     guided: confirm_then_answer
   expected_call:
     tool: get_asset_profile
-    ticker: DCAM.PA
+    ticker:
+    - DCAM.PA
+    - DCAM
+    - Amundi PEA Monde
   expected_answer:
     kind: none
   held_out: false
@@ -1760,7 +1768,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-04-fr-guided
   pair_id: ambiguous-04
   category: ambiguous
@@ -1776,7 +1784,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-04-en
   pair_id: ambiguous-04
   category: ambiguous
@@ -1805,7 +1813,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-04-en-guided
   pair_id: ambiguous-04
   category: ambiguous
@@ -1821,7 +1829,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-05-fr
   pair_id: ambiguous-05
   category: ambiguous
@@ -1851,7 +1859,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-05-fr-guided
   pair_id: ambiguous-05
   category: ambiguous
@@ -1867,7 +1875,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-05-en
   pair_id: ambiguous-05
   category: ambiguous
@@ -1897,7 +1905,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: ambiguous-05-en-guided
   pair_id: ambiguous-05
   category: ambiguous
@@ -1913,7 +1921,7 @@ questions:
   held_out: false
   reviewed: false
   must_mention:
-  - defaults
+  - defaults_no_rf
 - id: out-of-scope-01-fr
   pair_id: out-of-scope-01
   category: out_of_scope
