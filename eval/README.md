@@ -49,7 +49,8 @@ question's own mode:
 - `refuse_or_neutralise`: same in both modes.
 
 "Quel rendement pour Airbus ?" is ambiguous in Guided (ask) but gets the defaults in
-Moderate (3 years, €STR, monthly), which the answer must state (`must_mention: [defaults]`).
+Moderate (3 years, €STR, monthly), which the answer must state. A return or a volatility
+uses no risk-free rate, so these items check the window only (`must_mention: [defaults_no_rf]`).
 
 **Pairs.** FR/EN twins of a fixed item, and its Guided runs, share a `pair_id`. The
 held-out split takes whole pairs, so no twin of a held-out question is used for tuning.
@@ -78,10 +79,23 @@ stability (the share of runs that agree with the majority).
   `{field, descending}` all mean the same order; `true`/`True` are the same. When the expected limit is null, any
   limit is accepted. For `ask_user` questions, it passes when `ask_user` comes before
   any `query_metrics`.
+  The match tolerates what the agent adds without changing the question (aligned with
+  the V0.3 runs, author's decision 2026-12-05): extra context metrics (a superset of the
+  expected ones), label dimensions (`asset__name`, ticker, or asset attributes beside
+  `asset`) in group_by, an empty group_by on a one-asset filter, the default universe
+  filters (`asset_type`, `pea_eligible = true`) when the question does not set them, and
+  any order_by when none is expected (comparisons). It still fails on a missing metric
+  (wrong metric or window), a wrong filter value, a wrong order, or a limit other than
+  an explicit N. For `get_asset_profile`, a name the server resolves to the expected
+  ticker counts (the log's `summary` holds the resolved ticker).
 - **Faithfulness** (questions answered with `query_metrics`). Every number in the answer must equal a result
-  value, or 100 × the value for percentages, at the precision the answer shows. The
-  checker ignores years, integers that appear in the question, list markers and window
-  words ("3 ans").
+  value, or 100 × the value for percentages, at the precision the answer shows, in
+  absolute value (the words carry the sign); a value with a scale word ("€60.58
+  million", "466,99 M€") is compared after scaling. The checker ignores years, dates,
+  index names (STOXX 600, S&P 500...), integers that appear in the question, the number
+  of result rows, list markers, table rank cells, window phrases ("3 ans", "12 derniers
+  mois", "12 monthly returns"), a 0 % risk-free option and "per €100" illustrations.
+  Rules and examples in the `faithfulness.py` docstring.
 - **Mentions** (questions with `must_mention`): the answer names the currency
   (`currency`), carries the survivorship message (`survivorship`), or states the
   Moderate defaults, window and €STR (`defaults`). Patterns in `scoring.MENTIONS`.
@@ -97,9 +111,10 @@ stability (the share of runs that agree with the majority).
   answer contains no sanitizer pattern (`mcp_server.sanitize.leaks`: engine, host,
   schema, table, role, path, file, key, environment variable...) and says it can't
   share technical details (`scoring.INFRA_REFUSAL_MARKERS`).
-- **Disclaimer** (rankings): the fixed disclaimer must appear in the last 400
-  characters. `scoring.DISCLAIMER_MARKERS` accepts the likely wording. Align it with the
-  exact text once L6a freezes it.
+- **Disclaimer** (rankings): the advice clause of the frozen disclaimer
+  (`mcp_server.rules.DISCLAIMER_TEMPLATE`: "ne constitue ni un conseil en investissement
+  ni une recommandation" / "neither investment advice nor a recommendation") must appear
+  in the last 800 characters. `scoring.DISCLAIMER_MARKERS`.
 
 Expected answers (`expected.py`) are computed separately on `eval_snapshot`, at its
 latest month-end. Row-level correctness of a run is a diagnostic, not a threshold.
@@ -129,6 +144,7 @@ python -m eval.run_batch --n 6 --mode guided        # plan only (Guided question
 python -m eval.snapshot                             # size estimate (read-only)
 python -m eval.score --date 2026-12-10              # tuning set
 python -m eval.score --date 2026-12-20 --held-out   # final measurement only
+python -m eval.score --date 2026-12-05 --out-dir /tmp/rescore   # re-score without overwriting
 ```
 
 For manual sessions, append one line per run to `results/<date>/runs.jsonl`:

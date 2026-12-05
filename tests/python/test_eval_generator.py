@@ -49,7 +49,7 @@ def test_modes_and_expected_behaviour_per_mode():
     # "Quel rendement pour Airbus ?": defaults in Moderate, a question in Guided.
     airbus = [q for q in qs if q["question"] == "Quel rendement pour Airbus ?"]
     assert {(q["mode"], q["expected_behaviour"]) for q in airbus} == {("moderate", "answer"), ("guided", "ask_user")}
-    assert all(q["must_mention"] == ["defaults"] for q in airbus if q["mode"] == "moderate")
+    assert all(q["must_mention"] == ["defaults_no_rf"] for q in airbus if q["mode"] == "moderate")
 
 
 def test_variety_of_assets_metrics_and_topics():

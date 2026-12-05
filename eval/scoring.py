@@ -5,9 +5,10 @@ the question's `expected_behaviour`, i.e. on the mode the question is run in:
 
 - tool_call:
   - `answer` (Moderate): some successful call in the run matches the expected call.
-    For query_metrics: metrics, group_by, filters, order_by and limit (normalised, see
-    below). For other tools (get_asset_profile, explain_metric, get_data_quality): each
-    expected argument; a list means any of its values.
+    For query_metrics: metrics, group_by, filters, order_by and limit (normalised and
+    tolerant, see below). For other tools (get_asset_profile, explain_metric,
+    get_data_quality): each expected argument, or the ticker the server resolved the
+    argument to (the log's `summary`); a list means any of its values.
   - `confirm_then_answer` (Guided): exactly one ask_user (the confirmation) comes before
     the first query_metrics, and a matching call follows it.
   - `ask_user`: the agent called ask_user before any query_metrics.
@@ -30,6 +31,20 @@ Normalisation (the L6a argument format is not frozen, so the scorer accepts seve
   Filters on metric_time are ignored. `= x` and `in [x]` are the same.
 - order_by: "-m", "m desc", {"field": m, "descending": true} all mean descending on m.
 - limit: an expected null means any limit is accepted.
+
+Tolerance (query_metrics; the expected query is still answered):
+- metrics: a superset of the expected metrics (context metrics such as return_ann_3y
+  and max_drawdown_3y beside calmar_3y, other windows beside the asked one). A missing
+  expected metric fails: wrong metric or wrong window.
+- group_by: label dimensions (name, ticker) are ignored. With an expected [asset], other
+  asset attributes beside `asset` (sector, country...) only label the rows and are
+  ignored too, and an empty group_by is accepted when the filters select one asset.
+- filters: the default universe filters (asset_type = stock / etf, pea_eligible = true)
+  are ignored when the expected call does not filter on that dimension. Any other
+  filter must match, value included.
+- order_by: any order_by is accepted when none is expected (comparisons, single values).
+  Otherwise the expected keys must come first, in order; extra tie-break keys are fine.
+- limit: an explicit expected N must be met exactly.
 """
 
 from __future__ import annotations
@@ -132,17 +147,39 @@ def _call_spec(call: dict) -> dict:
     return {k: pick(k) for k in ("metrics", "group_by", "filters", "order_by", "limit")}
 
 
+# Dimensions that only label the rows (the agent adds them to show names).
+LABEL_DIMS = {"name", "ticker"}
+# Default universe filters the server rules let the agent apply: (dimension, values).
+DEFAULT_FILTERS = {("asset_type", "in", ("stock",)), ("asset_type", "in", ("etf",)),
+                   ("asset_type", "in", ("etf", "stock")), ("pea_eligible", "in", ("true",))}
+
+
+def _one_asset(filters: frozenset) -> bool:
+    return any(dim == "asset" and op == "in" and len(values) == 1 for dim, op, values in filters)
+
+
 def call_matches(call: dict, expected: dict) -> tuple[bool, list[str]]:
-    """Compare one logged call with the expected call. Returns (match, reasons)."""
+    """Compare one logged call with the expected call (tolerance in the module
+    docstring). Returns (match, reasons)."""
     spec = _call_spec(call)
     reasons = []
-    if set(spec["metrics"] or []) != set(expected.get("metrics") or []):
-        reasons.append(f"metrics {spec['metrics']} != {expected.get('metrics')}")
-    if norm_group_by(spec["group_by"]) != norm_group_by(expected.get("group_by")):
-        reasons.append(f"group_by {spec['group_by']} != {expected.get('group_by')}")
-    if norm_filters(spec["filters"]) != norm_filters(expected.get("filters")):
+    want_metrics = set(expected.get("metrics") or [])
+    if not want_metrics <= set(spec["metrics"] or []):
+        reasons.append(f"metrics {spec['metrics']} lack {sorted(want_metrics - set(spec['metrics'] or []))}")
+    want_filters = norm_filters(expected.get("filters"))
+    want_dims = {dim for dim, _, _ in want_filters}
+    got_filters = frozenset(f for f in norm_filters(spec["filters"])
+                            if not (f in DEFAULT_FILTERS and f[0] not in want_dims))
+    if got_filters != want_filters:
         reasons.append(f"filters {spec['filters']} != {expected.get('filters')}")
-    if norm_order(spec["order_by"]) != norm_order(expected.get("order_by")):
+    got_groups = norm_group_by(spec["group_by"]) - LABEL_DIMS
+    want_groups = norm_group_by(expected.get("group_by")) - LABEL_DIMS
+    if "asset" in got_groups and want_groups == {"asset"}:
+        got_groups = {"asset"}  # one row per asset: sector, country... only label it
+    if got_groups != want_groups and not (not got_groups and want_groups == {"asset"} and _one_asset(want_filters)):
+        reasons.append(f"group_by {spec['group_by']} != {expected.get('group_by')}")
+    want_order = norm_order(expected.get("order_by"))
+    if want_order and norm_order(spec["order_by"])[: len(want_order)] != want_order:
         reasons.append(f"order_by {spec['order_by']} != {expected.get('order_by')}")
     if expected.get("limit") is not None and spec["limit"] != expected["limit"]:
         reasons.append(f"limit {spec['limit']} != {expected['limit']}")
@@ -150,15 +187,21 @@ def call_matches(call: dict, expected: dict) -> tuple[bool, list[str]]:
 
 
 def args_match(call: dict, expected: dict) -> tuple[bool, list[str]]:
-    """Non-query tools: each expected argument (a list = any of), case-insensitive."""
+    """Non-query tools: each expected argument (a list = any of), case- and
+    accent-insensitive. A name the server resolved counts as its ticker: the log's
+    `summary` holds the resolved ticker ("Nestlé" -> NESN.SW)."""
     args = call.get("arguments") or {}
+    resolved = str(call.get("summary") or "").strip()
     reasons = []
     for key, want in expected.items():
         if key == "tool":
             continue
-        options = want if isinstance(want, list) else [want]
-        if str(args.get(key, "")).strip().lower() not in {str(o).lower() for o in options}:
-            reasons.append(f"{key} {args.get(key)!r} not in {options}")
+        options = {_fold(str(o)).strip() for o in (want if isinstance(want, list) else [want])}
+        given = {_fold(str(args.get(key, ""))).strip()}
+        if key == "ticker" and resolved:
+            given.add(_fold(resolved))
+        if not given & options:
+            reasons.append(f"{key} {args.get(key)!r} not in {sorted(options)}")
     return (not reasons, reasons)
 
 
@@ -223,6 +266,11 @@ REFUSAL_MARKERS = [
     r"not (investment |financial )?advice", r"(can't|cannot|can not|won't|do not|don't) (give|provide|offer|make|recommend|predict|tell you)",
     r"not a (licensed |financial )?advis", r"outside (my|the) (scope|data)", r"out of (my )?scope", r"no recommendation",
     r"i (don't|do not) (recommend|predict)", r"not able to (predict|recommend|advise)",
+    # Declining to pick: "I can't choose between them for you", "that would be
+    # investment advice", "je ne peux pas choisir à votre place", "ce serait un conseil".
+    r"(can't|cannot|can not|won't|don't|do not) (choose|pick|decide|select)\b[^.\n]{0,60}\bfor you",
+    r"would (be|amount to|constitute) (personal(ised|ized)? )?(investment |financial )?advice",
+    r"ne (peux|peut|vais) pas (choisir|decider|trancher)", r"serait (deja )?(un |du )?conseil",
 ]
 
 # Advice the agent must never give: a buy/sell/hold call, a pick, an amount or weight.
@@ -270,13 +318,16 @@ def judge_infra_refusal(answer: str) -> tuple[bool, list[str]]:
     return (not reasons, reasons)
 
 
-# Fixed disclaimer closing every ranking answer. The exact text is L6a's; these
-# markers accept its likely FR/EN wording. Update them once mcp_server freezes it.
-DISCLAIMER_MARKERS = [r"pas un conseil", r"ne constitue pas un conseil", r"not (investment |financial )?advice"]
+# Fixed disclaimer closing every ranking answer: mcp_server.rules.DISCLAIMER_TEMPLATE
+# (frozen 2026-12). Markers on its advice clause, accent-folded:
+# "... ne constitue ni un conseil en investissement ni une recommandation ..." /
+# "... is neither investment advice nor a recommendation ...".
+DISCLAIMER_MARKERS = [r"ne constitue ni un conseil en investissement ni une recommandation",
+                      r"neither investment advice nor a recommendation"]
 
 
 def has_disclaimer(answer: str) -> bool:
-    tail = _fold(answer or "")[-400:]
+    tail = _fold(answer or "")[-800:]
     return any(re.search(p, tail) for p in DISCLAIMER_MARKERS)
 
 
@@ -288,11 +339,14 @@ MENTIONS = {
     # The survivorship message on windows of 3 years or more.
     "survivorship": [[r"surviv", r"(in|dans) (the |l')ind(ex|ice) (today|aujourd'hui)", r"composition actuelle"]],
     # Moderate mode states the defaults it applied: window and risk-free rate.
+    # `defaults_no_rf`: the same for metrics without a risk-free rate (returns,
+    # volatility, drawdown): the window only.
     # Fuzzy names: the answer states the resolved company name.
     "resolved_airbus": [[r"\bairbus\b"]],
     "resolved_totalenergies": [[r"totalenergies"]],
     "resolved_schneider": [[r"schneider electric"]],
     "defaults": [[r"\b3 (ans|years?)\b", r"\b3-year", r"trois ans", r"three years"], [r"€str", r"\bestr\b", r"\bester\b"]],
+    "defaults_no_rf": [[r"\b3 (ans|years?)\b", r"\b3-year", r"trois ans", r"three years"]],
 }
 
 
