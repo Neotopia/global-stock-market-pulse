@@ -76,6 +76,8 @@ cleaned as (
             when 'Technology'             then 'Information Technology'
             else r.sector
         end::text                                       as yahoo_sector_gics,
+        -- Yahoo (Morningstar) industry, e.g. 'Aerospace & Defense'; no composition equivalent
+        r.industry::text                                as yahoo_industry,
         c.sector::text                                  as composition_sector,
         r.country::text                                 as yahoo_country,
         r.currency::text                                as currency,

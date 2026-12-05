@@ -180,7 +180,7 @@ TOOL_RULE_SUFFIX = (
 
 TOOL_DESCRIPTIONS = {
     "list_metrics": "List the metrics, their named variants (window, risk-free rate, frequency) and which variant is the default.",
-    "list_dimensions": "List the dimensions usable in group_by and filters (sector, country, asset type, PEA status...) with their allowed operators.",
+    "list_dimensions": "List the dimensions usable in group_by and filters (sector, industry, country, asset type, PEA status...) with their allowed operators.",
     "query_metrics": (
         "The only way to get numbers. metrics: metric names; "
         "group_by: dimension names (use 'asset' to rank assets); filters: list of "
@@ -191,7 +191,7 @@ TOOL_DESCRIPTIONS = {
         "messages and the disclaimer, which must close the answer verbatim."
     ),
     "get_asset_profile": (
-        "Name, ISIN, country, sector, PEA status and ETF characteristics (benchmark, "
+        "Name, ISIN, country, sector, industry, PEA status and ETF characteristics (benchmark, "
         "replication, distribution, issuer) of one asset: a ticker, a name or a misspelled "
         "name (resolved, or candidates returned for ask_user). No numbers: get the expense "
         "ratio and every other figure from query_metrics."

@@ -35,6 +35,7 @@ NUMERIC_FIELDS = {
 }
 TEXT_FIELDS = {
     "sector": "sector",
+    "industry": "industry",
     "country": "country",
     "currency": "currency",
     "quoteType": "quote_type",
@@ -126,7 +127,7 @@ def info_to_row(ticker: str, info: dict | None, snapshot_date: date,
     row: dict = {"ticker": ticker, "snapshot_date": snapshot_date}
     row.update({col: _number(info.get(key)) for key, col in NUMERIC_FIELDS.items()})
     row.update({col: _text(info.get(key)) for key, col in TEXT_FIELDS.items()})
-    wanted = list(NUMERIC_FIELDS.values()) + ["sector", "country", "currency"]
+    wanted = list(NUMERIC_FIELDS.values()) + ["sector", "industry", "country", "currency"]
     if all(row[c] is None for c in wanted):
         return None
     row["fetched_at"] = fetched_at

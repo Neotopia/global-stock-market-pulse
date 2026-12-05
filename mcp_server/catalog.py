@@ -22,6 +22,8 @@ DIMENSIONS = {
     "asset__name": ("dimension", "Asset name.", ("=", "in")),
     "asset__asset_type": ("dimension", "stock | etf | index.", ("=", "!=", "in")),
     "asset__sector": ("dimension", "Sector from the index composition (GICS-like names).", ("=", "!=", "in")),
+    "asset__industry": ("dimension", "Industry from Yahoo Finance (e.g. 'Aerospace & Defense'), finer than sector; "
+                        "stocks only. Values are matched ignoring case and '&' vs 'and'.", ("=", "!=", "in")),
     "asset__country": ("dimension", "Country in the index composition (full English name).", ("=", "!=", "in")),
     "asset__legal_country": ("dimension", "GLEIF legal country, ISO alpha-2.", ("=", "!=", "in")),
     "asset__pea_eligible": ("dimension", "PEA status: true or false.", ("=",)),

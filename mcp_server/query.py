@@ -319,6 +319,44 @@ def resolve_filters(filters, assets: list[dict]) -> tuple[list[dict], list[str],
     return out, messages, None
 
 
+INDUSTRY_DIMENSION = "asset__industry"
+
+
+def industry_key(text) -> str:
+    """'Aerospace & Defense', 'aerospace and defense', 'AEROSPACE-DEFENSE' -> one key."""
+    return " ".join(w for w in resolve.fold(text).split() if w != "and")
+
+
+def resolve_industries(filters, known: list[str]) -> tuple[list[dict], list[str], dict | None]:
+    """Map asset__industry values onto the stored spelling (case, accents, '&' vs 'and',
+    punctuation ignored). Returns (filters, messages, stop): `stop` is set when a value
+    matches no industry, with the closest industries as candidates."""
+    by_key = {industry_key(k): k for k in known}
+    out, messages = [], []
+    for f in filters or []:
+        if not isinstance(f, dict) or f.get("dimension") != INDUSTRY_DIMENSION:
+            out.append(f)
+            continue
+        values = f.get("value") if isinstance(f.get("value"), list) else [f.get("value")]
+        mapped = []
+        for v in values:
+            hit = by_key.get(industry_key(v)) if isinstance(v, str) else None
+            if hit is None:
+                close = difflib.get_close_matches(industry_key(v), list(by_key), n=resolve.MAX_CANDIDATES, cutoff=0.6)
+                return out, messages, {
+                    "status": "unknown_industry", "rows": [], "row_count": 0,
+                    "candidates": [by_key[c] for c in close],
+                    "message": f"No industry matched {v!r}."
+                               + (" Close industries: " + ", ".join(by_key[c] for c in close) + "." if close else
+                                  " See the industry values with get_asset_profile."),
+                }
+            if hit != v:
+                messages.append(f"Industry {v!r} read as {hit!r}.")
+            mapped.append(hit)
+        out.append({**f, "value": mapped if isinstance(f.get("value"), list) else mapped[0]})
+    return out, messages, None
+
+
 def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None,
         today: dt.date | None = None) -> dict:
     today = today or dt.date.today()
@@ -326,6 +364,12 @@ def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None
     if any(isinstance(f, dict) and f.get("dimension") in NAME_DIMENSIONS for f in filters or []):
         validate(metrics, group_by, None, order_by, limit)  # bad metrics fail before any lookup
         filters, names_messages, stop = resolve_filters(filters, backend.asset_names())
+        if stop is not None:
+            return stop
+    industry_messages: list[str] = []
+    if any(isinstance(f, dict) and f.get("dimension") == INDUSTRY_DIMENSION for f in filters or []):
+        validate(metrics, group_by, None, order_by, limit)
+        filters, industry_messages, stop = resolve_industries(filters, backend.industry_values())
         if stop is not None:
             return stop
     spec = validate(metrics, group_by, filters, order_by, limit)
@@ -338,8 +382,11 @@ def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None
     if not rows and not excluded:
         asset_filter = any(f["dimension"] in ("asset", "asset__name") for f in spec.filters)
         extra = no_match_messages(spec, backend.asset_names() if asset_filter else None)
-    out = envelope(spec, rows, as_of, excluded, today, names_messages + extra)
+    out = envelope(spec, rows, as_of, excluded, today, names_messages + industry_messages + extra)
     if names_messages:
         out["resolved_names"] = names_messages
         out["resolved_filters"] = spec.filters  # what ran: logged as the query's filters
+    if industry_messages:
+        out["resolved_industries"] = industry_messages
+        out["resolved_filters"] = spec.filters
     return out

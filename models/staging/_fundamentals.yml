@@ -78,6 +78,8 @@ models:
         description: "Sector as Yahoo names it (Morningstar classification)."
       - name: yahoo_sector_gics
         description: "Yahoo sector mapped onto the GICS names of the iShares composition."
+      - name: yahoo_industry
+        description: "Industry as Yahoo names it (Morningstar classification, e.g. 'Aerospace & Defense'). Null for ETFs and snapshots taken before it was ingested."
       - name: composition_sector
         description: "Sector from the latest STOXX 600 composition (null for ETFs and non-members)."
       - name: is_sector_divergent
