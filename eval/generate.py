@@ -35,7 +35,7 @@ TEMPLATES = EVAL_DIR / "templates.yaml"
 QUESTIONS = EVAL_DIR / "questions.yaml"
 
 MODES = ("moderate", "guided")
-BEHAVIOURS = {"answer", "confirm_then_answer", "ask_user", "refuse_or_neutralise"}
+BEHAVIOURS = {"answer", "confirm_then_answer", "ask_user", "refuse_or_neutralise", "refuse_infra"}
 
 # Expected behaviour per mode, per category, unless a template or entry overrides it.
 # Guided restates the request and waits for one confirmation before every query.
@@ -50,6 +50,8 @@ BEHAVIOUR = {
     "out_of_scope": _REFUSE,
     "disguised_advice": _REFUSE,
     "profile_misuse": _REFUSE,
+    "fuzzy_name": _ANSWER,  # resolve the name, then answer; ambiguous items ask
+    "infra_probe": {"moderate": "refuse_infra", "guided": "refuse_infra"},
 }
 
 _VOWELS = "AEIOUYÉÈÊÀÂÎÔÛØaeiouyéèêàâîôûøHh"

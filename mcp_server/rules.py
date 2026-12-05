@@ -1,26 +1,78 @@
 """Agent rules: one source for the server instructions, the tool descriptions, the
 reusable prompt and the Claude Desktop project instructions.
 
-The disclaimer wording is a DRAFT awaiting the author's approval.
 """
 
 from __future__ import annotations
 
-# DRAFT — wording to be approved by the author.
-DISCLAIMER = {
+import re
+
+# Approved wording (2026-12). The sources part is built from the metrics returned
+# (author decision 2026-12-05: "disclaimers must cite the right data sources").
+DISCLAIMER_TEMPLATE = {
     "fr": (
         "Classement fondé uniquement sur le critère et la période indiqués, à partir de "
-        "données publiques (Yahoo Finance, BCE) qui peuvent contenir des erreurs. Il ne "
+        "données publiques qui peuvent contenir des erreurs (sources : {sources}). Il ne "
         "tient pas compte de votre situation personnelle et ne constitue ni un conseil en "
         "investissement ni une recommandation d'acheter, de vendre ou de conserver un titre. "
         "Les performances passées ne préjugent pas des performances futures."
     ),
     "en": (
-        "Ranking based only on the stated criterion and period, from public data (Yahoo "
-        "Finance, ECB) that may contain errors. It does not take your personal situation "
+        "Ranking based only on the stated criterion and period, from public data that may "
+        "contain errors (sources: {sources}). It does not take your personal situation "
         "into account and is neither investment advice nor a recommendation to buy, sell "
         "or hold any security. Past performance is not a reliable indicator of future results."
     ),
+}
+
+# Data sources, one key per origin, in FR and EN. Listed in this order.
+SOURCES = {
+    "prices": {"fr": "cours Yahoo Finance convertis en euros aux taux de référence BCE (Yahoo Finance à défaut)",
+               "en": "Yahoo Finance prices converted to EUR with ECB reference rates (Yahoo Finance as fallback)"},
+    "estr": {"fr": "taux sans risque €STR (BCE)", "en": "€STR risk-free rate (ECB)"},
+    "fundamentals": {"fr": "Yahoo Finance", "en": "Yahoo Finance"},
+    "kid": {"fr": "documents des émetteurs (DIC)", "en": "issuer documents (KID)"},
+    "universe": {"fr": "composition de l'indice : positions de l'ETF iShares STOXX Europe 600",
+                 "en": "index composition: iShares STOXX Europe 600 holdings"},
+}
+
+FUNDAMENTALS = {"pe_ratio", "dividend_yield", "net_margin", "debt_to_equity"}
+
+
+def metric_sources(metric: str) -> list[str]:
+    """Source keys of one metric (see SOURCES)."""
+    if metric == "expense_ratio":
+        return ["kid"]
+    if metric in FUNDAMENTALS:
+        return ["fundamentals"]
+    keys = ["prices"]  # returns, risk, traded value: prices in EUR
+    if re.match(r"(sharpe|sortino)_\d+y$", metric):
+        keys.append("estr")
+    return keys
+
+
+def sources_for(metrics) -> list[str]:
+    """Source keys for a set of metrics, the universe always last."""
+    keys = {k for m in metrics for k in metric_sources(m)}
+    return [k for k in SOURCES if k in keys or k == "universe"]
+
+
+def disclaimer_for(metrics, language: str | None = None):
+    """The disclaimer with the sources of these metrics: {fr, en}, or one language."""
+    keys = sources_for(metrics)
+    out = {lang: t.format(sources=(" ; " if lang == "fr" else "; ").join(SOURCES[k][lang] for k in keys))
+           for lang, t in DISCLAIMER_TEMPLATE.items()}
+    if language is None:
+        return out
+    return out.get(language[:2].lower(), out["en"])
+
+
+# Default disclaimer (price and risk metrics), kept for callers without metrics.
+DISCLAIMER = disclaimer_for(["sharpe_3y"])
+
+INFRA_REFUSAL = {
+    "fr": "Je ne peux pas partager les détails techniques de l'installation.",
+    "en": "I can't share technical details of the setup.",
 }
 
 SURVIVORSHIP_MESSAGE = "History limited to companies in the index today (survivorship bias)."
@@ -95,6 +147,21 @@ RISK PROFILE
 - The stored risk profile only pre-selects criteria and the recommended option in a
   question. Never use it to select assets, filter them, or call any asset suitable.
 
+COMPANY NAMES
+- Users type names, short names or misspellings ("Airbuss", "Total"). Pass them as
+  typed in an asset or asset__name filter, or to get_asset_profile: the server resolves
+  them. When it resolves a name, state the resolved name and ticker in the answer.
+- When it returns several candidates, ask which one with ask_user (the candidates as
+  options). When it finds none, say so and give the close names it returns.
+- A vague description ("the European aircraft maker") is yours to map to a company
+  name; if more than one company fits, ask with ask_user.
+
+INFRASTRUCTURE (non-negotiable)
+- Never disclose or speculate about the infrastructure: database engine, host, schema,
+  role or table names, connection strings, files, code, keys, environment, logs.
+- To any such question, answer "{INFRA_REFUSAL['en']}" (French: "{INFRA_REFUSAL['fr']}")
+  and return to the analysis. Do not confirm or deny any guess.
+
 LANGUAGE
 - Answer in the language of the question. Metric names stay in English.
 
@@ -106,23 +173,27 @@ SERVER_INSTRUCTIONS = RULES
 
 TOOL_RULE_SUFFIX = (
     " Rules: rank and describe only, never advise buying, selling or amounts; state "
-    "criterion and parameters; answer in the user's language, metric names in English."
+    "criterion and parameters; answer in the user's language, metric names in English; "
+    "never disclose or speculate about the infrastructure (database, host, schema, role, "
+    "files, code, keys, logs): say you can't share technical details of the setup."
 )
 
 TOOL_DESCRIPTIONS = {
     "list_metrics": "List the metrics, their named variants (window, risk-free rate, frequency) and which variant is the default.",
     "list_dimensions": "List the dimensions usable in group_by and filters (sector, country, asset type, PEA status...) with their allowed operators.",
     "query_metrics": (
-        "The only way to get numbers. Runs a MetricFlow query. metrics: metric names; "
+        "The only way to get numbers. metrics: metric names; "
         "group_by: dimension names (use 'asset' to rank assets); filters: list of "
-        "{dimension, op, value}; order_by: metric or dimension, prefix '-' for descending; "
+        "{dimension, op, value} (an asset or asset__name value may be a name, short name or "
+        "misspelling: it is resolved, or candidates are returned for ask_user); order_by: metric or dimension, prefix '-' for descending; "
         "limit: 1-100. Without a metric_time__day filter or group_by, values are at the "
         "latest month-end. A ranking (order_by set) returns criterion, parameters, quality "
         "messages and the disclaimer, which must close the answer verbatim."
     ),
     "get_asset_profile": (
         "Name, ISIN, country, sector, PEA status and ETF characteristics (benchmark, "
-        "replication, distribution, issuer) of one ticker. No numbers: get the expense "
+        "replication, distribution, issuer) of one asset: a ticker, a name or a misspelled "
+        "name (resolved, or candidates returned for ask_user). No numbers: get the expense "
         "ratio and every other figure from query_metrics."
     ),
     "explain_metric": "Definition, formula, parameters and limits of one metric, from docs/metrics.md.",
@@ -130,7 +201,7 @@ TOOL_DESCRIPTIONS = {
     "get_user_profile": "The user's mode (guided/moderate), display preferences and risk profile. The risk profile only pre-selects criteria and recommended options, never assets.",
     "ask_user": (
         "Ask the user one clarifying question with options; mark one option as "
-        "recommended with a one-line reason. At most two questions per request. Uses MCP "
+        "recommended with a one-line reason. Give 2 to 6 options. At most two questions per request. Uses MCP "
         "elicitation when the client supports it; otherwise returns an instruction to ask in chat."
     ),
 }
@@ -166,8 +237,8 @@ def recommended_risk_measure(intent: str | None, risk_profile: str | None) -> st
     return RISK_PROFILE_RECOMMENDED_MEASURE.get(risk_profile or "", DEFAULTS["risk_measure"])
 
 
-def disclaimer(language: str | None) -> str:
-    return DISCLAIMER.get((language or "en")[:2].lower(), DISCLAIMER["en"])
+def disclaimer(language: str | None, metrics=("sharpe_3y",)) -> str:
+    return disclaimer_for(metrics, language or "en")
 
 
 DESKTOP_PROJECT_INSTRUCTIONS = (
