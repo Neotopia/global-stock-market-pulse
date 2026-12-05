@@ -48,6 +48,22 @@ def test_several_matches_return_candidates_for_ask_user():
     assert "ask_user" in resolve.message(res)
 
 
+def test_short_name_that_is_a_ticker_stem_and_an_alias_is_ambiguous():
+    # V0.3 eval: "ING" resolved to ING Bank Slaski (ING.WA) instead of ING Groep.
+    assets = ASSETS + [{"ticker": "ING.WA", "name": "ING BANK SLASKI SA"},
+                       {"ticker": "INGA.AS", "name": "ING GROEP NV"}]
+    for text in ("ING", "ing"):
+        res = resolve.resolve(text, assets)
+        assert res["status"] == "ambiguous", res
+        assert [c["ticker"] for c in res["candidates"]] == ["INGA.AS", "ING.WA"]  # main listing first
+        assert "ask_user" in resolve.message(res)
+    assert resolve.resolve("ING.WA", assets)["ticker"] == "ING.WA"  # a full ticker stays exact
+    assert resolve.resolve("ING Groep", assets)["ticker"] == "INGA.AS"
+    # Without the other listing, the alias resolves directly.
+    res = resolve.resolve("ING", ASSETS + [{"ticker": "INGA.AS", "name": "ING GROEP NV"}])
+    assert res["status"] == "match" and res["ticker"] == "INGA.AS"
+
+
 def test_no_match_says_so_with_close_names():
     res = resolve.resolve("Apple", ASSETS)
     assert res["status"] == "none" and "No asset in the universe" in resolve.message(res)
@@ -140,3 +156,16 @@ def test_ranking_envelope_carries_the_sources_of_its_metrics():
     be = Backend()
     out = query.run(be, ["expense_ratio"], ["asset"], order_by=["expense_ratio"], today=TODAY)
     assert "issuer documents (KID)" in out["disclaimer"]["en"] and "Yahoo" not in out["disclaimer"]["en"]
+
+
+def test_rules_cover_the_v03_eval_faults():
+    """V0.3 eval: count ignored, questions in plain text, missing ETF/PEA filter, derived numbers."""
+    text = rules.RULES
+    assert "set limit to exactly that count" in text
+    assert "every question goes through the ask_user tool, never as plain text" in text
+    assert "{asset__asset_type = etf}" in text and "{asset__pea_eligible = true}" in text
+    assert "Never derive a new number" in text
+    qm, ask = rules.tool_description("query_metrics"), rules.tool_description("ask_user")
+    assert "limit is exactly that count" in qm and "asset__pea_eligible" in qm
+    assert "instead of asking in plain text" in ask
+    assert "ADVICE BOUNDARY (non-negotiable)" in text  # untouched sections still there
