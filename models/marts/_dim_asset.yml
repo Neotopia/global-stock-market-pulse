@@ -24,6 +24,8 @@ models:
           - accepted_values:
               arguments:
                 values: ['index', 'stock', 'etf']
+      - name: industry
+        description: "Yahoo (Morningstar) industry from the latest fundamentals snapshot, e.g. 'Aerospace & Defense'. Stocks only; null for ETFs, indices and stocks without a snapshot."
       - name: country
         description: "Country named in the composition file (full English name)."
       - name: legal_country

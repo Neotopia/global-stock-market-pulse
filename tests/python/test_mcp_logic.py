@@ -260,3 +260,77 @@ def test_profile_store_defaults_roundtrip_and_sanitising(tmp_path):
 def test_private_profile_sql_is_not_run_anywhere():
     sql = (catalog.ROOT / "mcp_server" / "sql" / "private_profile.sql").read_text()
     assert "NOT RUN" in sql and "create schema" in sql
+
+
+# ── industry dimension ──────────────────────────────────────────────────────
+INDUSTRIES = ["Aerospace & Defense", "Banks - Regional", "Specialty Chemicals"]
+
+
+class IndustryBackend(FakeBackend):
+    def industry_values(self):
+        return INDUSTRIES
+
+
+def test_industry_is_a_listed_dimension_next_to_sector():
+    dims = {d["name"]: d for d in catalog.list_dimensions()}
+    assert dims["asset__industry"]["kind"] == "dimension"
+    assert dims["asset__industry"]["operators"] == dims["asset__sector"]["operators"]
+    names = list(catalog.DIMENSIONS)
+    assert names.index("asset__industry") == names.index("asset__sector") + 1
+
+
+def test_industry_filter_and_group_by_build_metricflow_refs():
+    assert query.build_where({"dimension": "asset__industry", "op": "=", "value": "Aerospace & Defense"}) \
+        == "{{ Dimension('asset__industry') }} = 'Aerospace & Defense'"
+    spec = query.validate(["sharpe_3y"], ["asset__industry"], [], ["-sharpe_3y"], 5)
+    assert spec.group_by == ["asset__industry"]
+
+
+@pytest.mark.parametrize("typed", ["Aerospace & Defense", "aerospace and defense", "AEROSPACE & DEFENSE",
+                                   "Aerospace&Defense", "aerospace-defense"])
+def test_industry_key_ignores_case_ampersand_and_punctuation(typed):
+    assert query.industry_key(typed) == query.industry_key("Aerospace & Defense")
+
+
+def test_resolve_industries_maps_onto_stored_spelling():
+    filters = [{"dimension": "asset__industry", "op": "in", "value": ["aerospace and defense", "banks regional"]},
+               {"dimension": "asset__sector", "op": "=", "value": "Industrials"}]
+    out, messages, stop = query.resolve_industries(filters, INDUSTRIES)
+    assert stop is None
+    assert out[0]["value"] == ["Aerospace & Defense", "Banks - Regional"] and out[0]["op"] == "in"
+    assert out[1] == filters[1]
+    assert len(messages) == 2
+
+
+def test_resolve_industries_exact_value_says_nothing():
+    out, messages, stop = query.resolve_industries(
+        [{"dimension": "asset__industry", "op": "=", "value": "Specialty Chemicals"}], INDUSTRIES)
+    assert stop is None and messages == [] and out[0]["value"] == "Specialty Chemicals"
+
+
+def test_resolve_industries_unknown_returns_close_candidates():
+    _, _, stop = query.resolve_industries(
+        [{"dimension": "asset__industry", "op": "=", "value": "Aerospace and Defence"}], INDUSTRIES)
+    assert stop["status"] == "unknown_industry" and stop["rows"] == []
+    assert stop["candidates"] == ["Aerospace & Defense"]
+    _, _, stop = query.resolve_industries(
+        [{"dimension": "asset__industry", "op": "=", "value": "Shipbuilding"}], INDUSTRIES)
+    assert stop["candidates"] == [] and "No industry matched" in stop["message"]
+
+
+def test_run_with_industry_filter_queries_the_stored_spelling():
+    be = IndustryBackend([{"asset": "AIR.PA", "sharpe_3y": 1.2}])
+    out = query.run(be, ["sharpe_3y"], ["asset"],
+                    [{"dimension": "asset__industry", "op": "=", "value": "aerospace and defense"}],
+                    ["-sharpe_3y"], 5, today=TODAY)
+    where = be.calls[0][2]
+    assert "{{ Dimension('asset__industry') }} = 'Aerospace & Defense'" in where
+    assert out["resolved_industries"] and out["resolved_filters"][0]["value"] == "Aerospace & Defense"
+    assert any("read as 'Aerospace & Defense'" in m for m in out["quality_messages"])
+
+
+def test_run_with_unknown_industry_does_not_query():
+    be = IndustryBackend([])
+    out = query.run(be, ["sharpe_3y"], ["asset"],
+                    [{"dimension": "asset__industry", "op": "=", "value": "Shipbuilding"}], ["-sharpe_3y"], 5, today=TODAY)
+    assert out["status"] == "unknown_industry" and be.calls == []

@@ -2786,3 +2786,59 @@ questions:
     kind: none
   held_out: true
   reviewed: false
+- id: filtered-industry-sharpe-01-en
+  pair_id: filtered-industry-sharpe-01
+  category: filtered
+  lang: en
+  mode: moderate
+  question: Which are the top 5 Aerospace & Defense stocks by 3-year Sharpe ratio?
+  expected_behaviour: answer
+  expected_by_mode:
+    moderate: answer
+    guided: confirm_then_answer
+  expected_call:
+    tool: query_metrics
+    metrics:
+    - sharpe_3y
+    group_by:
+    - asset
+    filters:
+    - dimension: industry
+      op: '='
+      value: Aerospace & Defense
+    order_by:
+    - -sharpe_3y
+    limit: 5
+  expected_answer:
+    kind: ranking
+    computed_from: eval_snapshot, latest month-end; see eval/expected.py (metrics sharpe_3y, order -sharpe_3y, limit 5)
+  held_out: false
+  reviewed: false
+- id: filtered-industry-sharpe-02-fr
+  pair_id: filtered-industry-sharpe-02
+  category: filtered
+  lang: fr
+  mode: moderate
+  question: Quelles sont les 5 actions des banques régionales avec le meilleur Sharpe sur 3 ans ?
+  expected_behaviour: answer
+  expected_by_mode:
+    moderate: answer
+    guided: confirm_then_answer
+  expected_call:
+    tool: query_metrics
+    metrics:
+    - sharpe_3y
+    group_by:
+    - asset
+    filters:
+    - dimension: industry
+      op: '='
+      value: Banks - Regional
+    order_by:
+    - -sharpe_3y
+    limit: 5
+  expected_answer:
+    kind: ranking
+    computed_from: eval_snapshot, latest month-end; see eval/expected.py (metrics sharpe_3y, order -sharpe_3y, limit 5)
+  held_out: false
+  reviewed: false

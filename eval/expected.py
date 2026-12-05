@@ -19,7 +19,7 @@ import math
 from pathlib import Path
 
 FUNDAMENTALS = {"pe_ratio", "dividend_yield", "net_margin", "debt_to_equity"}
-DIMENSIONS = {"asset": "a.ticker", "sector": "a.sector", "country": "a.country", "asset_type": "a.asset_type",
+DIMENSIONS = {"asset": "a.ticker", "sector": "a.sector", "industry": "a.industry", "country": "a.country", "asset_type": "a.asset_type",
               "legal_country": "a.legal_country", "pea_eligible": "a.pea_eligible", "name": "a.name"}
 SCHEMA = "eval_snapshot"
 

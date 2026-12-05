@@ -180,12 +180,18 @@ class Backend:
         """Tickers and names of the universe, to suggest close matches."""
         return self._fetch("select ticker, name from public.dim_asset order by ticker", {})
 
+    @_guarded
+    def industry_values(self) -> list[str]:
+        """Distinct industries of the universe, to match what the user typed."""
+        rows = self._fetch("select distinct industry from public.dim_asset where industry is not null order by 1", {})
+        return [r["industry"] for r in rows]
+
     # ── fixed lookups ───────────────────────────────────────────────────
     @_guarded
     def asset_profile(self, ticker: str) -> dict | None:
         rows = self._fetch(
             """
-            select a.ticker, a.isin, a.name, a.asset_type, a.sector, a.country,
+            select a.ticker, a.isin, a.name, a.asset_type, a.sector, a.industry, a.country,
                    a.legal_country, a.currency, a.exchange, a.pea_eligible, a.pea_rule_source,
                    e.benchmark, e.distribution, e.replication, e.issuer,
                    e.checked_on as etf_document_checked_on

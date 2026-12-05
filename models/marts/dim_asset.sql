@@ -18,6 +18,7 @@ stocks as (
         c.name,
         'stock'                                             as asset_type,
         c.sector,
+        f.yahoo_industry                                    as industry,
         c.country,
         m.legal_country,
         m.isin_country,
@@ -34,12 +35,13 @@ stocks as (
         on  m.as_of_date    = c.as_of_date
         and m.source_ticker = c.ticker
         and m.exchange      = c.exchange
+    left join {{ ref('fundamentals_latest') }} f on f.ticker = m.yf_ticker
     where m.yf_ticker is not null
 ),
 
 etfs as (
     select
-        ticker, isin, name, 'etf' as asset_type, null as sector, null as country,
+        ticker, isin, name, 'etf' as asset_type, null as sector, null as industry, null as country,
         null as legal_country, left(isin, 2) as isin_country, null as country_flag,
         currency,
         case when ticker like '%.PA' then 'Euronext Paris'
@@ -52,7 +54,7 @@ etfs as (
 
 indices as (
     select
-        ticker, null as isin, name, 'index' as asset_type, null as sector, null as country,
+        ticker, null as isin, name, 'index' as asset_type, null as sector, null as industry, null as country,
         null as legal_country, null as isin_country, null as country_flag,
         null as currency, null as exchange, null as mic, null::numeric as expense_ratio,
         null as pea_country, null::boolean as etf_claim
@@ -67,7 +69,7 @@ assets as (
 )
 
 select
-    a.ticker, a.isin, a.name, a.asset_type, a.sector, a.country, a.legal_country,
+    a.ticker, a.isin, a.name, a.asset_type, a.sector, a.industry, a.country, a.legal_country,
     a.isin_country,
     a.country_flag = 'divergent'                            as is_country_divergent,
     a.currency, a.exchange, a.mic, a.expense_ratio,

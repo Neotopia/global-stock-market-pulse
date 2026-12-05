@@ -63,6 +63,7 @@ semantic_models:
       - {name: name, type: categorical}
       - {name: asset_type, type: categorical}
       - {name: sector, type: categorical}
+      - {name: industry, type: categorical}
       - {name: country, type: categorical}
       - {name: legal_country, type: categorical}
       - {name: pea_eligible, type: categorical}

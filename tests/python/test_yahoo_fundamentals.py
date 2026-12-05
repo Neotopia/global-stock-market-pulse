@@ -178,3 +178,13 @@ def test_run_reference_time_uses_job_start():
     start = int(datetime(2026, 11, 30, 23, 55, tzinfo=timezone.utc).timestamp())
     assert run_reference_time({"JOB_STARTED_AT": str(start)}, late).isoweekday() == 1
     assert run_reference_time({}, late) == late
+
+
+def test_info_to_row_maps_industry():
+    row = info_to_row("AIR.PA", dict(INFO, industry=" Aerospace & Defense "), MON, TS, "v")
+    assert row["industry"] == "Aerospace & Defense"
+    assert info_to_row("AAA.PA", INFO, MON, TS, "v")["industry"] is None  # absent key -> null column
+
+
+def test_info_to_row_industry_alone_is_a_wanted_field():
+    assert info_to_row("AAA.PA", {"industry": "Banks - Regional"}, MON, TS, "v")["industry"] == "Banks - Regional"
