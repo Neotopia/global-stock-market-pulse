@@ -99,3 +99,17 @@ def test_tagged_run_is_separate(tmp_path):
     (tmp_path / "2026-12-05-rerun" / "runs.jsonl").write_text('{"question_id": "b", "run": 1}\n')
     assert recorded_runs(tmp_path, "rerun") == {"b": 1}
     assert run_dir(tmp_path, None, "2026-12-05") == tmp_path / "2026-12-05"
+
+
+def test_folder_resume_plans_only_missing_runs(tmp_path):
+    d = tmp_path / "2026-12-05-rerun"
+    d.mkdir()
+    d.joinpath("runs.jsonl").write_text('{"question_id": "q1", "run": 1}\n{"question_id": "q2", "run": 1}\n'
+                                        '{"question_id": "q2", "run": 2}\n{"question_id": "q2", "run": 3}\n')
+    (tmp_path / "2026-12-06-rerun").mkdir()
+    (tmp_path / "2026-12-06-rerun" / "runs.jsonl").write_text('{"question_id": "q3", "run": 1}\n')
+    done = recorded_runs(tmp_path, folder="2026-12-05-rerun")
+    assert done == {"q1": 1, "q2": 3}
+    qs = [{"id": f"q{i}", "category": "simple", "held_out": False, "question": "?"} for i in (1, 2, 3)]
+    batch = plan(qs, n=10, runs=3, held_out=False, categories=None, done=done, fill=True)
+    assert [(q["id"], r) for q, r in batch] == [("q3", 1), ("q3", 2), ("q3", 3), ("q1", 2), ("q1", 3)]

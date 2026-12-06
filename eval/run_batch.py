@@ -56,9 +56,14 @@ def run_dir(results_dir: Path, tag: str | None, day: str | None = None) -> Path:
     return results_dir / (f"{day}-{tag}" if tag else day)
 
 
-def recorded_runs(results_dir: Path = RESULTS, tag: str | None = None) -> dict[str, int]:
+def recorded_runs(results_dir: Path = RESULTS, tag: str | None = None, folder: str | None = None) -> dict[str, int]:
     counts: dict[str, int] = {}
-    files = results_dir.glob(f"*-{tag}/runs.jsonl") if tag else results_dir.glob("*/runs.jsonl")
+    if folder:
+        files = [results_dir / folder / "runs.jsonl"] if (results_dir / folder / "runs.jsonl").exists() else []
+    elif tag:
+        files = results_dir.glob(f"*-{tag}/runs.jsonl")
+    else:
+        files = results_dir.glob("*/runs.jsonl")
     for f in files:
         for line in f.read_text(encoding="utf-8").splitlines():
             if line.strip():
@@ -68,12 +73,15 @@ def recorded_runs(results_dir: Path = RESULTS, tag: str | None = None) -> dict[s
 
 
 def plan(questions: list[dict], n: int, runs: int, held_out: bool, categories: list[str] | None,
-         done: dict[str, int], mode: str = "moderate") -> list[tuple[dict, int]]:
+         done: dict[str, int], mode: str = "moderate", fill: bool = False) -> list[tuple[dict, int]]:
     """One mode per batch: the stored profile's mode must match before running."""
     pool = [q for q in questions if q["held_out"] == held_out and q.get("mode", "moderate") == mode]
     if categories:
         pool = [q for q in pool if q["category"] in categories]
     pool.sort(key=lambda q: (done.get(q["id"], 0), q["id"]))
+    if fill:  # a separate run folder: --runs is the target per question, plan only the missing runs
+        pool = [q for q in pool if done.get(q["id"], 0) < runs]
+        return [(q, r) for q in pool[:n] for r in range(done.get(q["id"], 0) + 1, runs + 1)]
     return [(q, r) for q in pool[:n] for r in range(1, runs + 1)]
 
 
@@ -117,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--held-out", action="store_true", help="use the held-out set (final measurement)")
     p.add_argument("--category", action="append", help="restrict to a category (repeatable)")
     p.add_argument("--results-dir", type=Path, default=RESULTS, help="where runs.jsonl is read and written")
+    p.add_argument("--folder", help="resume a separate run in results/<folder>/ (e.g. 2026-12-05-rerun), whatever today's date")
     p.add_argument("--tag", help="separate run: write to and resume from results/<date>-<tag>/ only")
     p.add_argument("--mode", choices=("moderate", "guided"), default="moderate",
                    help="questions run in this mode; set the profile's mode to match first")
@@ -127,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
     if not 1 <= args.runs <= 5:
         p.error("--runs must be between 1 and 5")
 
-    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(args.results_dir, args.tag), args.mode)
+    batch = plan(load_questions(), args.n, args.runs, args.held_out, args.category, recorded_runs(args.results_dir, args.tag, args.folder), args.mode,
+                 fill=bool(args.tag or args.folder))
     print(f"Plan: {len({q['id'] for q, _ in batch})} questions x {args.runs} runs = {len(batch)} claude -p calls"
           f" ({'held-out' if args.held_out else 'tuning'} set, {args.mode} mode)")
     for q, r in batch:
@@ -136,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Dry run: nothing executed. Add --run only with the author's go-ahead.")
         return 0
 
-    out_dir = run_dir(args.results_dir, args.tag)
+    out_dir = args.results_dir / args.folder if args.folder else run_dir(args.results_dir, args.tag)
     out_dir.mkdir(parents=True, exist_ok=True)
     for q, r in batch:
         record = {"question_id": q["id"], "run": r, **run_one(q)}
