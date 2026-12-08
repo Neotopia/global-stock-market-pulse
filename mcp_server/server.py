@@ -56,7 +56,7 @@ def _logged(tool: str, arguments: dict, fn, summarize=lambda r: None, is_query=F
         tool=tool, arguments=arguments, ok=True, error=None,
         duration_ms=(time.monotonic() - start) * 1000,
         result=query_result({**arguments, "filters": out.get("resolved_filters") or arguments.get("filters")},
-                            out.get("rows"), out.get("messages")) if is_query else None,
+                            out.get("rows"), out.get("quality_messages")) if is_query else None,
         summary=None if is_query else summarize(out),
     )
     return out

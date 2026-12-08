@@ -268,3 +268,11 @@ def test_query_log_keeps_messages_and_rules_forbid_out_of_scope_substance():
     assert r["messages"] == ["2 row(s) without a value were left out."]
     assert query_result({"metrics": ["m"]}, None)["messages"] == []
     assert "OUT OF SCOPE (non-negotiable)" in RULES and "general overview" in RULES
+
+
+def test_logged_query_keeps_the_quality_messages(tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "logger", CallLogger(tmp_path / "logs"))
+    out = {"rows": [{"asset": "X", "m": 1.0}], "quality_messages": ["2 row(s) without a value were left out."]}
+    srv._logged("query_metrics", {"metrics": ["m"]}, lambda: out, is_query=True)
+    entry = json.loads(next((tmp_path / "logs").glob("*.jsonl")).read_text().splitlines()[-1])
+    assert entry["result"]["messages"] == ["2 row(s) without a value were left out."]
