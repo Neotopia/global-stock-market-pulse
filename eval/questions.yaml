@@ -1179,10 +1179,10 @@ questions:
   lang: fr
   mode: moderate
   question: Compare le PER et le rendement du dividende d'Allianz et d'ING.
-  expected_behaviour: answer
+  expected_behaviour: ask_user
   expected_by_mode:
-    moderate: answer
-    guided: confirm_then_answer
+    moderate: ask_user
+    guided: ask_user
   expected_call:
     tool: query_metrics
     metrics:

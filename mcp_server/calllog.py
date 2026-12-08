@@ -20,7 +20,9 @@ DEFAULT_DIR = ROOT / "logs" / "agent"
 MAX_ROWS = 50
 
 
-def query_result(arguments: dict, rows: list[dict] | None) -> dict:
+def query_result(arguments: dict, rows: list[dict] | None, messages: list[str] | None = None) -> dict:
+    """The query as executed, its rows, and the messages the agent saw (counts quoted from
+    them, such as rows left out, are tool output too)."""
     return {
         "metrics": list(arguments.get("metrics") or []),
         "group_by": list(arguments.get("group_by") or []),
@@ -28,6 +30,7 @@ def query_result(arguments: dict, rows: list[dict] | None) -> dict:
         "order_by": list(arguments.get("order_by") or []),
         "limit": arguments.get("limit"),
         "rows": list(rows or [])[:MAX_ROWS],
+        "messages": [str(m) for m in (messages or [])],
     }
 
 

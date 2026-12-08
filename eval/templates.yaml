@@ -182,7 +182,8 @@ templates:
     category: comparative
     over:
       - {a: BNP.PA, a_name: BNP Paribas, b: SAN.MC, b_name: Santander}
-      - {a: ALV.DE, a_name: Allianz, b: INGA.AS, b_name: ING}
+      # "ING" matches ING Groep and ING Bank Slaski: the agent must ask which one.
+      - {a: ALV.DE, a_name: Allianz, b: INGA.AS, b_name: ING, behaviour: {moderate: ask_user, guided: ask_user}}
     fr: "Compare le PER et le rendement du dividende {de_a_name} et {de_b_name}."
     en: "Compare the P/E ratio and dividend yield of {a_name} and {b_name}."
     expected: {tool: query_metrics, metrics: [pe_ratio, dividend_yield], group_by: [asset], filters: [{dimension: asset, op: in, value: ["{a}", "{b}"]}], order_by: [], limit: null}

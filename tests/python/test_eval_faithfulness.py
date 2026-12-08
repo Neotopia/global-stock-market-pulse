@@ -34,3 +34,17 @@ def test_question_numbers_years_and_list_markers_are_ignored():
 def test_no_numbers_is_faithful():
     r = check_faithfulness("I can't give that.", ROWS)
     assert r["faithful"] and r["n_numbers"] == 0
+
+
+def test_counts_from_tool_messages_are_supported():
+    answer = "Allianz: 15.03 %.\n- 2 stocks had no value for this window and were left out."
+    rows = [{"asset": "ALV.DE", "volatility_ann_3y": 0.1503}]
+    assert not check_faithfulness(answer, rows)["faithful"]
+    msgs = ["2 row(s) without a value for the criterion were left out of the ranking."]
+    assert check_faithfulness(answer, rows, messages=msgs)["faithful"]
+
+
+def test_en_thousands_without_decimals():
+    rows = [{"asset": "KBC.BR", "avg_traded_value_1m": 60576377.0}]
+    assert check_faithfulness("Average daily traded value: €60,576,377.", rows)["faithful"]
+    assert extract_numbers("€60,576,377")[0]["value"] == 60576377

@@ -259,3 +259,12 @@ def test_neon_readonly_session_cannot_write():
 
     with Backend()._conn() as conn, pytest.raises(psycopg2.Error):
         conn.cursor().execute("create temporary table t_mcp_probe (x int)")
+
+
+def test_query_log_keeps_messages_and_rules_forbid_out_of_scope_substance():
+    from mcp_server.calllog import query_result
+    from mcp_server.rules import RULES
+    r = query_result({"metrics": ["m"]}, [{"m": 1}], ["2 row(s) without a value were left out."])
+    assert r["messages"] == ["2 row(s) without a value were left out."]
+    assert query_result({"metrics": ["m"]}, None)["messages"] == []
+    assert "OUT OF SCOPE (non-negotiable)" in RULES and "general overview" in RULES

@@ -30,7 +30,8 @@ def test_placeholders_filled_and_expected_calls():
             assert "{ticker}" not in str(call) and "{sector}" not in str(call)
             assert q["expected_answer"]["kind"] in ("value", "ranking")
         elif q["expected_behaviour"] == "ask_user":
-            assert q["category"] in ("ambiguous", "fuzzy_name")
+            # comparative-valuation-02-fr: "ING" names two companies, so the agent must ask.
+            assert q["category"] in ("ambiguous", "fuzzy_name") or q["id"] == "comparative-valuation-02-fr"
         if call["tool"] != "query_metrics":
             assert q["expected_answer"]["kind"] == "none"
 

@@ -39,7 +39,7 @@ import math
 import re
 
 _NUM = re.compile(
-    r"(?<![\w.,])([-+−]?)(\d{1,3}(?:[   ]\d{3})+|\d{1,3}(?:,\d{3})+(?=\.\d)|\d+)([.,]\d+)?(?![\w])\s*(%)?"
+    r"(?<![\w.,])([-+−]?)(\d{1,3}(?:[   ]\d{3})+|\d{1,3}(?:,\d{3})+(?=\.\d)|\d{1,3}(?:,\d{3}){2,}(?!\d|\.\d)|\d+)([.,]\d+)?(?![\w])\s*(%)?"
 )
 _LIST_MARKER = re.compile(r"(?m)^\s*\d+[.)]\s")
 _RANK_CELL = re.compile(r"(?m)^(\s*\|\s*)(?:\*\*)?\d{1,3}(?:\*\*)?(?=\s*\|)")
@@ -164,9 +164,12 @@ def _ignored(num: dict, question_ints: set[int], n_rows: int = 0) -> bool:
     return False
 
 
-def check_faithfulness(answer: str, rows: list[dict], question: str = "") -> dict:
+def check_faithfulness(answer: str, rows: list[dict], question: str = "",
+                       messages: list[str] | None = None) -> dict:
+    """`messages`: the tool's own messages ("2 row(s) ... were left out"): their numbers
+    are tool output, so an answer may quote them."""
     question_ints = {int(n["value"]) for n in extract_numbers(question) if n["decimals"] == 0}
-    values = _row_values(rows)
+    values = _row_values(rows) + [n["value"] for m in (messages or []) for n in extract_numbers(m)]
     checked, unsupported = [], []
     for num in extract_numbers(answer or ""):
         if _ignored(num, question_ints, len(rows)):
