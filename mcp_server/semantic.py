@@ -170,9 +170,12 @@ class Backend:
         cols = list(table.column_names)
         return [{c: _plain(v) for c, v in zip(cols, row)} for row in table.rows]
 
-    def recent_metric_dates(self, n: int = 3) -> list[str]:
-        """Most recent metric dates, newest first (the newest can be a partial month)."""
-        rows = self.query(["return_ann_1y"], ["metric_time__day"], [], ["-metric_time__day"], n)
+    def recent_metric_dates(self, before: str) -> list[str]:
+        """Latest metric date strictly before `before` (YYYY-MM-DD), as a list of 0 or 1.
+
+        The cutoff is in the query: a month in progress can hold any number of dates."""
+        where = ["{{ TimeDimension('metric_time', 'day') }} < '" + dt.date.fromisoformat(before).isoformat() + "'"]
+        rows = self.query(["return_ann_1y"], ["metric_time__day"], where, ["-metric_time__day"], 1)
         return [r["metric_time__day"][:10] for r in rows]
 
     @_guarded

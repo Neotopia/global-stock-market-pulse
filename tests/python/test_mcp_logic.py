@@ -76,7 +76,7 @@ class FakeBackend:
     def __init__(self, rows):
         self.rows, self.calls = rows, []
 
-    def recent_metric_dates(self):
+    def recent_metric_dates(self, before):
         return ["2026-12-04", "2026-11-30", "2026-10-30"]  # newest is a partial month
 
     def asset_names(self):
@@ -334,3 +334,41 @@ def test_run_with_unknown_industry_does_not_query():
     out = query.run(be, ["sharpe_3y"], ["asset"],
                     [{"dimension": "asset__industry", "op": "=", "value": "Shipbuilding"}], ["-sharpe_3y"], 5, today=TODAY)
     assert out["status"] == "unknown_industry" and be.calls == []
+
+
+def test_month_end_is_found_however_many_dates_the_current_month_has():
+    """2026-12-10: three December dates hid 30 November, and values were averaged over all dates."""
+    from mcp_server.semantic import Backend
+
+    history = ["2026-12-08", "2026-12-07", "2026-12-04", "2026-11-30", "2026-10-30"]
+
+    class Dated(Backend):
+        def __init__(self):
+            self.calls = []
+
+        def asset_names(self):
+            return [{"ticker": "SAN.PA", "name": "SANOFI"}]
+
+        def query(self, metrics, group_by, where, order_by, limit):
+            self.calls.append(where)
+            if group_by == ["metric_time__day"]:
+                cutoff = [w.split("< '")[1].rstrip("'") for w in where if "< '" in w]
+                return [{"metric_time__day": d} for d in history if not cutoff or d < cutoff[0]][:limit]
+            return [{"asset": "SAN.PA", "sharpe_3y": 0.4}]
+
+    be = Dated()
+    out = query.run(be, ["sharpe_3y"], ["asset"], [{"dimension": "asset", "op": "=", "value": "SAN.PA"}],
+                    today=dt.date(2026, 12, 10))
+    assert out["as_of"] == "2026-11-30"
+    assert any("= '2026-11-30'" in w for w in be.calls[-1])
+
+
+def test_no_month_end_is_an_error_never_an_average():
+    class Empty(FakeBackend):
+        def recent_metric_dates(self, before):
+            return []
+
+    be = Empty([{"asset": "A", "return_ann_1y": 0.1}])
+    with pytest.raises(query.ValidationError, match="No complete month-end"):
+        query.run(be, ["return_ann_1y"], ["asset"], today=TODAY)
+    assert be.calls == []

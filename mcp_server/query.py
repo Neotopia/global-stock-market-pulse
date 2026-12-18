@@ -373,7 +373,11 @@ def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None
         if stop is not None:
             return stop
     spec = validate(metrics, group_by, filters, order_by, limit)
-    latest = None if spec.has_time else latest_complete_month_end(backend.recent_metric_dates(), today)
+    latest = None
+    if not spec.has_time:
+        latest = latest_complete_month_end(backend.recent_metric_dates(month_start(today)), today)
+        if latest is None:  # without a date, MetricFlow would average every date in the history
+            raise ValidationError("No complete month-end is available, so no value can be given.")
     as_of = with_default_date(spec, latest)
     fetch_limit = FETCH_CAP if spec.order_by else spec.limit
     rows = backend.query(spec.metrics, spec.group_by, spec.where, spec.order_by, fetch_limit)

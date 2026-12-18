@@ -80,7 +80,7 @@ def anyio_backend():
 class LeakyBackend:
     """Every field and every error carries every pattern."""
 
-    def recent_metric_dates(self):
+    def recent_metric_dates(self, before):
         return ["2026-11-30"]
 
     def asset_names(self):

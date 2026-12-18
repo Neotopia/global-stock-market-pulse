@@ -95,7 +95,7 @@ class Backend:
     def __init__(self):
         self.calls = []
 
-    def recent_metric_dates(self):
+    def recent_metric_dates(self, before):
         return ["2026-11-30"]
 
     def asset_names(self):

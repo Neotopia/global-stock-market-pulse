@@ -26,7 +26,7 @@ def anyio_backend():
 
 
 class FakeBackend:
-    def recent_metric_dates(self):
+    def recent_metric_dates(self, before):
         return ["2026-11-30"]
 
     def asset_names(self):
@@ -166,7 +166,7 @@ async def test_errors_reach_the_client_with_an_actionable_message(offline):
 
 
 class BrokenBackend(FakeBackend):
-    def recent_metric_dates(self):
+    def recent_metric_dates(self, before):
         from mcp_server.semantic import _guarded
 
         @_guarded
