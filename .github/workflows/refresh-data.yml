@@ -75,8 +75,12 @@ jobs:
         run: dbt seed
 
       - name: Build dbt models (except backtest_summary and the PEA models built last)
-        # backtest.py reads whale_signals_history, which dbt must rebuild first
-        run: dbt run --exclude backtest_summary $PEA_AFTER_LOADS
+        # backtest.py reads whale_signals_history, which dbt must rebuild first.
+        # Rebuilding the staging views drops the prices_daily_eur view with them
+        # (DROP ... CASCADE): it is recreated at once, so it is never missing.
+        run: |
+          dbt run --exclude backtest_summary $PEA_AFTER_LOADS
+          dbt run --select prices_daily_eur
 
       - name: Backtest whale signals
         run: python backtest.py

@@ -35,4 +35,11 @@ def test_pea_models_are_built_once_after_the_loads():
 def test_steps_before_the_loads_leave_the_pea_models_out():
     runs = [s.get("run", "") for s in _job()["steps"]]
     assert "$PEA_AFTER_LOADS" in runs[_index(runs, "dbt run --exclude")]
+
+
+def test_prices_view_is_recreated_right_after_the_first_build():
+    """2026-12-20: the staging rebuild dropped the view (cascade) and later steps failed on it."""
+    runs = [s.get("run", "") for s in _job()["steps"]]
+    first = runs[_index(runs, "dbt run --exclude")].splitlines()
+    assert first[-1].strip() == "dbt run --select prices_daily_eur"
     assert runs[_index(runs, "dbt test")].strip() == "dbt test --exclude $PEA_AFTER_LOADS"
