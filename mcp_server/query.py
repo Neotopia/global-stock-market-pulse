@@ -137,13 +137,33 @@ def latest_complete_month_end(dates: list[str], today: dt.date) -> str | None:
 
 
 def with_default_date(spec: QuerySpec, latest_date: str | None) -> str | None:
-    """Pin the latest month-end when the caller gave no date; returns the as-of date."""
+    """Keep the month of the latest month-end when the caller gave no date; returns the as-of date.
+
+    The whole month, not one day: exchanges do not all close on the same last day
+    (2025-12-30 in Frankfurt, 2025-12-31 in Paris). The models hold one row per asset and
+    month, so each asset keeps its own month-end and nothing is averaged over dates."""
     if spec.has_time:
         dates = [f["value"] for f in spec.filters if f["dimension"] == "metric_time__day" and f["op"] == "="]
         return dates[0] if dates else None
     if latest_date:
-        spec.where.append(build_where({"dimension": "metric_time__day", "op": "=", "value": latest_date}))
+        first = dt.date.fromisoformat(latest_date).replace(day=1)
+        following = (first + dt.timedelta(days=32)).replace(day=1)
+        spec.where += [build_where({"dimension": "metric_time__day", "op": op, "value": day.isoformat()})
+                       for op, day in ((">=", first), ("<", following))]
     return latest_date
+
+
+def own_dates(rows: list[dict], as_of: str) -> tuple[list[dict], str, list[str]]:
+    """Take the date off rows fetched per asset. Returns the rows, the latest of their
+    dates, and a message naming the assets whose month-end is earlier."""
+    dates = [str(r.get("metric_time__day") or as_of)[:10] for r in rows]
+    as_of = max(dates, default=as_of)
+    earlier = [f"{r.get('asset')} ({d})" for r, d in zip(rows, dates) if d < as_of]
+    rows = [{k: v for k, v in r.items() if k != "metric_time__day"} for r in rows]
+    if not earlier:
+        return rows, as_of, []
+    shown = ", ".join(earlier[:10]) + (f" and {len(earlier) - 10} more" if len(earlier) > 10 else "")
+    return rows, as_of, [f"Last price of the month earlier than {as_of} for: {shown}."]
 
 
 def period(spec: QuerySpec, rows: list[dict], as_of: str | None) -> dict | None:
@@ -380,12 +400,17 @@ def run(backend, metrics, group_by=None, filters=None, order_by=None, limit=None
             raise ValidationError("No complete month-end is available, so no value can be given.")
     as_of = with_default_date(spec, latest)
     fetch_limit = FETCH_CAP if spec.order_by else spec.limit
-    rows = backend.query(spec.metrics, spec.group_by, spec.where, spec.order_by, fetch_limit)
+    per_asset = not spec.has_time and "asset" in spec.group_by
+    # One row per asset and month: adding the date changes no value, and tells each asset's month-end.
+    group = [*spec.group_by, "metric_time__day"] if per_asset else spec.group_by
+    rows = backend.query(spec.metrics, group, spec.where, spec.order_by, fetch_limit)
     rows, excluded = post_process(spec, rows)
     extra = []
+    if per_asset:
+        rows, as_of, extra = own_dates(rows, as_of)
     if not rows and not excluded:
         asset_filter = any(f["dimension"] in ("asset", "asset__name") for f in spec.filters)
-        extra = no_match_messages(spec, backend.asset_names() if asset_filter else None)
+        extra += no_match_messages(spec, backend.asset_names() if asset_filter else None)
     out = envelope(spec, rows, as_of, excluded, today, names_messages + industry_messages + extra)
     if names_messages:
         out["resolved_names"] = names_messages

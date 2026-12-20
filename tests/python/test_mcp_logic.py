@@ -61,7 +61,8 @@ def test_in_filter_and_quote_escaping():
 def test_default_date_is_pinned_only_without_time():
     spec = query.validate(["return_ann_1y"], ["asset"], [{"dimension": "asset", "op": "=", "value": "AIR.PA"}])
     assert query.with_default_date(spec, "2026-11-30") == "2026-11-30"
-    assert spec.where[-1] == "{{ TimeDimension('metric_time', 'day') }} = '2026-11-30'"
+    assert spec.where[-2:] == ["{{ TimeDimension('metric_time', 'day') }} >= '2026-11-01'",
+                               "{{ TimeDimension('metric_time', 'day') }} < '2026-12-01'"]
     spec = query.validate(["return_ann_1y"], ["asset", "metric_time__day"], [{"dimension": "asset", "op": "=", "value": "AIR.PA"}])
     assert query.with_default_date(spec, "2026-11-30") is None and len(spec.where) == 1
 
@@ -140,7 +141,8 @@ def test_as_of_is_the_latest_complete_month_end():
     be = FakeBackend([{"asset": "A", "return_ann_1y": 0.1}])
     out = query.run(be, ["return_ann_1y"], ["asset"], today=TODAY)
     assert out["as_of"] == "2026-11-30"
-    assert "{{ TimeDimension('metric_time', 'day') }} = '2026-11-30'" in be.calls[0][2]
+    assert "{{ TimeDimension('metric_time', 'day') }} >= '2026-11-01'" in be.calls[0][2]
+    assert "{{ TimeDimension('metric_time', 'day') }} < '2026-12-01'" in be.calls[0][2]
     assert not any("Partial month" in m for m in out["quality_messages"])
 
 
@@ -360,7 +362,7 @@ def test_month_end_is_found_however_many_dates_the_current_month_has():
     out = query.run(be, ["sharpe_3y"], ["asset"], [{"dimension": "asset", "op": "=", "value": "SAN.PA"}],
                     today=dt.date(2026, 12, 10))
     assert out["as_of"] == "2026-11-30"
-    assert any("= '2026-11-30'" in w for w in be.calls[-1])
+    assert any(">= '2026-11-01'" in w for w in be.calls[-1]) and any("< '2026-12-01'" in w for w in be.calls[-1])
 
 
 def test_no_month_end_is_an_error_never_an_average():
@@ -372,3 +374,34 @@ def test_no_month_end_is_an_error_never_an_average():
     with pytest.raises(query.ValidationError, match="No complete month-end"):
         query.run(be, ["return_ann_1y"], ["asset"], today=TODAY)
     assert be.calls == []
+
+
+class YearEnd(FakeBackend):
+    """December 2025: Frankfurt's last trading day is the 30th, Paris's the 31st."""
+
+    def recent_metric_dates(self, before):
+        return ["2025-12-31"]
+
+
+def test_each_asset_keeps_its_own_month_end():
+    be = YearEnd([{"asset": "AIR.PA", "metric_time__day": "2025-12-31T00:00:00", "sharpe_3y": 0.9},
+                  {"asset": "SAP.DE", "metric_time__day": "2025-12-30T00:00:00", "sharpe_3y": 0.8}])
+    out = query.run(be, ["sharpe_3y"], ["asset"], order_by=["-sharpe_3y"], today=dt.date(2026, 1, 5))
+    where = be.calls[0][2]
+    assert any(">= '2025-12-01'" in w for w in where) and any("< '2026-01-01'" in w for w in where)
+    assert out["rows"] == [{"asset": "AIR.PA", "sharpe_3y": 0.9}, {"asset": "SAP.DE", "sharpe_3y": 0.8}]
+    assert out["as_of"] == "2025-12-31"
+    assert "Last price of the month earlier than 2025-12-31 for: SAP.DE (2025-12-30)." in out["quality_messages"]
+
+
+def test_as_of_is_the_date_of_the_assets_returned():
+    be = YearEnd([{"asset": "SAP.DE", "metric_time__day": "2025-12-30T00:00:00", "sharpe_3y": 0.8}])
+    out = query.run(be, ["sharpe_3y"], ["asset"], today=dt.date(2026, 1, 5))
+    assert out["as_of"] == "2025-12-30"
+    assert not any("Last price of the month" in m for m in out["quality_messages"])
+
+
+def test_grouped_above_asset_is_not_split_by_date():
+    be = YearEnd([{"asset__sector": "Energy", "sharpe_3y": 0.5}])
+    out = query.run(be, ["sharpe_3y"], ["asset__sector"], today=dt.date(2026, 1, 5))
+    assert be.calls[0][1] == ["asset__sector"] and out["as_of"] == "2025-12-31"
