@@ -1,0 +1,77 @@
+name: Data check
+
+# Tells the author when a source is late, and gives the refresh a second chance.
+# - After each refresh (called by refresh-data.yml): opens, updates or closes the issue.
+# - Wednesday and Friday noon, hours after the refresh should have run: same, and
+#   relaunches a refresh if a source is late. Also catches a refresh GitHub never started.
+on:
+  schedule:
+    - cron: "0 12 * * 3,5"   # 12:00 UTC, Wednesday and Friday
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      after_refresh:
+        description: "Called at the end of a refresh: do not relaunch one at once"
+        type: boolean
+        default: false
+    secrets:
+      DATABASE_URL:
+        required: true
+
+permissions:
+  contents: read
+  issues: write     # the alert
+  actions: write    # relaunch the refresh
+
+jobs:
+  check:
+    name: Check the age of each source
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Data refresh: a source is late"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - run: pip install psycopg2-binary python-dateutil
+
+      - name: Compare the stored dates with the expected ones
+        id: freshness
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python scripts/ops/check_freshness.py --body report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open, update or close the issue
+        env:
+          LATE: ${{ steps.freshness.outputs.late }}
+        run: |
+          # only issues opened by this workflow: anyone can open one on a public repository
+          number=$(gh issue list --state open --app github-actions --limit 100 \
+            --json number,title --jq '[.[] | select(.title == env.TITLE)][0].number // empty')
+          if [ "$LATE" = "true" ] && [ -z "$number" ]; then
+            gh issue create --title "$TITLE" --body-file report.md
+          elif [ "$LATE" = "true" ]; then
+            gh issue edit "$number" --body-file report.md
+          elif [ -n "$number" ]; then
+            gh issue comment "$number" --body-file report.md
+            gh issue close "$number"
+          fi
+
+      - name: Relaunch a refresh
+        if: ${{ steps.freshness.outputs.late == 'true' && !inputs.after_refresh }}
+        run: |
+          active=$(gh run list --workflow refresh-data.yml --limit 5 --json status \
+            --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$active" = "0" ]; then
+            gh workflow run refresh-data.yml
+          else
+            echo "::notice::a refresh is already running or waiting"
+          fi

@@ -137,3 +137,17 @@ jobs:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
         run: python scripts/ops/check_limits.py
+
+  check:
+    name: Data check
+    needs: refresh
+    if: always()      # above all when the refresh failed or was stopped
+    permissions:
+      contents: read
+      issues: write
+      actions: write
+    uses: ./.github/workflows/data-check.yml
+    with:
+      after_refresh: true
+    secrets:          # this one only, not every secret of the repository
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}

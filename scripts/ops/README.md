@@ -49,3 +49,15 @@ Neon refuses `\password` (it sends a hashed password); set it with
 `ALTER ROLE pulse_readonly WITH LOGIN PASSWORD '...';` after
 `\set HISTCONTROL ignorespace` and a leading space, so the line stays out of
 the psql history.
+
+## `check_freshness.py`: is a source late?
+
+Run by `data-check.yml` after each refresh, and on Wednesday and Friday at
+12:00 UTC. Compares the last date stored for each source with what the last
+refresh should have loaded; limits are the constants at the top.
+
+A late source opens one issue, "Data refresh: a source is late" (source names
+and dates only), closed by itself once the data is back. The Wednesday and
+Friday checks also relaunch a refresh.
+
+Locally: `python scripts/ops/check_freshness.py` (reads `DATABASE_URL` from `.env`).
