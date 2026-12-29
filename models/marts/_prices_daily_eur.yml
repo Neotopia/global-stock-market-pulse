@@ -59,7 +59,7 @@ models:
               arguments:
                 values: ['eur', 'converted', 'fx_missing', 'unit_unknown', 'no_local_price', 'not_applicable']
       - name: estr_rate_pct
-        description: "€STR in percent per year, carried forward up to 5 days; null when missing."
+        description: "€STR in percent per year, carried forward up to 7 days; null when missing."
       - name: rf_daily_rate
         description: "Risk-free interest per calendar day (ACT/360); 0 when €STR is missing."
       - name: rf_is_fallback
@@ -71,6 +71,7 @@ unit_tests:
     description: >
       EUR unchanged, USD divided by EURUSD, pence divided by 100 then by EURGBP,
       a Monday price on the Friday rate, a gap longer than 5 days left null,
+      €STR kept 7 days then 0 %,
       ZAc cents divided by 100 then by EURZAR, an unknown quote unit left null.
     model: prices_daily_eur
     given:
@@ -91,6 +92,8 @@ unit_tests:
       - input: ref('stg_prices_daily')
         rows:
           - {ticker: AIR.PA, price_date: '2026-11-23', adj_close: 150}
+          - {ticker: AIR.PA, price_date: '2026-11-27', adj_close: 151}
+          - {ticker: AIR.PA, price_date: '2026-11-28', adj_close: 152}
           - {ticker: CPG.L, price_date: '2026-11-23', adj_close: 36}
           - {ticker: AZN.L, price_date: '2026-11-23', adj_close: 13960}
           - {ticker: AZN.L, price_date: '2026-11-30', adj_close: 14000}
@@ -108,6 +111,8 @@ unit_tests:
     expect:
       rows:
         - {ticker: AIR.PA, price_date: '2026-11-23', adj_close_eur: 150, conversion_status: eur, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: null, fx_is_divergent: false}
+        - {ticker: AIR.PA, price_date: '2026-11-27', adj_close_eur: 151, conversion_status: eur, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: null, fx_is_divergent: false}
+        - {ticker: AIR.PA, price_date: '2026-11-28', adj_close_eur: 152, conversion_status: eur, rf_daily_rate: 0, rf_is_fallback: true, fx_source: null, fx_is_divergent: false}
         - {ticker: CPG.L, price_date: '2026-11-23', adj_close_eur: 30, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: ecb, fx_is_divergent: true}
         - {ticker: AZN.L, price_date: '2026-11-23', adj_close_eur: 174.5, conversion_status: converted, rf_daily_rate: 0.0001, rf_is_fallback: false, fx_source: ecb, fx_is_divergent: false}
         - {ticker: AZN.L, price_date: '2026-11-30', adj_close_eur: null, conversion_status: fx_missing, rf_daily_rate: 0, rf_is_fallback: true, fx_source: null, fx_is_divergent: false}

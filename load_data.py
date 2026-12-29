@@ -51,6 +51,7 @@ from ingest.yahoo_prices import (
     INDICES,
     PricesSettings,
     build_universe,
+    download_complete_prices,
     download_prices,
     make_pipeline,
     read_asset_tickers,
@@ -119,7 +120,7 @@ def main() -> None:
 
     # ── 2. Download prices ────────────────────────────────────────────────────
     try:
-        df = download_prices(all_tickers, start_date, end_date)
+        df = download_complete_prices(all_tickers, start_date, end_date)
     except Exception as e:
         logger.error("Download failed: %s", e)
         raise

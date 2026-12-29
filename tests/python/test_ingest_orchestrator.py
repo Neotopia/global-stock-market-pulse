@@ -37,12 +37,12 @@ def test_assemble_tickers_dedups_and_adds_indices():
 
 def _run_main(volatile, download_side_effect=None):
     m = MagicMock()
-    m.download_prices.side_effect = download_side_effect
+    m.download.side_effect = download_side_effect
     with patch.multiple(load_data, make_engine=m.make_engine, refresh_seeds_csv=m.refresh,
                         get_static_tickers=MagicMock(return_value=["AAPL"]),
                         get_finviz_volatile=MagicMock(return_value=volatile),
                         get_analyst_buys=MagicMock(return_value=["NVDA"]),
-                        download_prices=m.download_prices, load_to_postgres=m.load,
+                        download_complete_prices=m.download, load_to_postgres=m.load,
                         load_news_to_postgres=m.news):
         load_data.main()
     return m
@@ -50,9 +50,9 @@ def _run_main(volatile, download_side_effect=None):
 
 def test_main_flow_downloads_loads_and_fetches_news():
     m = _run_main(["TSLA"])
-    tickers = m.download_prices.call_args.args[0]
+    tickers = m.download.call_args.args[0]
     assert sorted(tickers) == sorted({"AAPL", "TSLA", "NVDA", *load_data.INDICES})
-    m.load.assert_called_once_with(m.download_prices.return_value, m.make_engine.return_value)
+    m.load.assert_called_once_with(m.download.return_value, m.make_engine.return_value)
     m.news.assert_called_once_with(["TSLA"], m.make_engine.return_value)
 
 

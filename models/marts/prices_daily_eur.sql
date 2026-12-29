@@ -12,7 +12,8 @@
 -- 1/50 of the highest of the 10 previous days, and within 0.5x-2x of it once
 -- multiplied by 100, is read as pounds and multiplied by 100 (unit_glitch_fixed);
 -- data_quality reports each corrected day.
--- Risk-free rate: €STR carried forward up to 5 days, else 0 % with rf_is_fallback.
+-- Risk-free rate: €STR carried forward up to 7 days (same limit as the
+-- data_quality message and the ECB loader), else 0 % with rf_is_fallback.
 -- Materialization: VIEW (storage review, 2026-12-04). As a table it took 129 MB
 -- (106 MB heap + 23 MB unique index), ~44 % of the 290 MB database on Neon's 512 MB
 -- free tier. Options compared on the same data:
@@ -96,8 +97,8 @@ fx_daily as (
 estr_valid as (
     select
         rate_date, rate_pct, daily_rate,
-        least(coalesce(lead(rate_date) over (order by rate_date) - 1, rate_date + 5),
-              rate_date + 5)                                as valid_until
+        least(coalesce(lead(rate_date) over (order by rate_date) - 1, rate_date + 7),
+              rate_date + 7)                                as valid_until
     from {{ ref('stg_estr') }}
 ),
 

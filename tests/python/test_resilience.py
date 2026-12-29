@@ -1,14 +1,16 @@
-"""Source outages: retries, tolerated age of the stored data, and the two ECB loaders."""
+"""Source outages: retries, tolerated age of the stored data, and the ECB and Yahoo loaders."""
 from __future__ import annotations
 
 from datetime import date
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 import requests
 
-from ingest import ecb_estr, ecb_fx
-from ingest.resilience import SourceUnavailable, accept_stored_data, get_with_retry
+from ingest import ecb_estr, ecb_fx, yahoo_fundamentals, yahoo_prices
+from ingest.resilience import (GUARD_WAITS, RETRY_WAITS, OutageGuard, SourceUnavailable,
+                               accept_stored_data, get_with_retry)
 
 DOWN = SourceUnavailable("down")
 
@@ -31,15 +33,15 @@ def test_temporary_error_is_retried(problem):
     get, calls = fake_get(problem, 200)
     waits = []
     assert get_with_retry("u", source="S", get=get, sleep=waits.append).status_code == 200
-    assert len(calls) == 2 and waits == [10.0]
+    assert len(calls) == 2 and waits == [30.0]
 
 
-def test_gives_up_after_three_attempts():
+def test_gives_up_after_four_attempts():
     get, calls = fake_get(503)
     waits = []
     with pytest.raises(SourceUnavailable, match="HTTP 503"):
         get_with_retry("u", source="S", get=get, sleep=waits.append)
-    assert len(calls) == 3 and waits == [10.0, 30.0]
+    assert len(calls) == 4 and waits == [30.0, 120.0, 300.0]
 
 
 @pytest.mark.parametrize("status", [400, 404])
@@ -101,3 +103,131 @@ def test_fx_outage_keeps_the_currencies_already_read(tmp_path):
         "USD": date(2026, 12, 28), "GBP": date(2026, 12, 24), "CHF": date(2026, 12, 24)}
     with pytest.raises(SourceUnavailable):
         ecb_fx.run_fx(pipe, down_after_usd, currencies=three, today=date(2027, 1, 5))
+
+
+# ── Yahoo: ticker by ticker ───────────────────────────────────────────────────
+
+def test_guard_waits_longer_each_time_then_gives_up():
+    waits = []
+    guard = OutageGuard("S", sleep=waits.append)
+    for _ in range(9):
+        guard.failed()
+    guard.answered()                                   # one answer: not an outage
+    guard.failed()
+    assert waits == []
+    for _ in range(9 + 10 + 10):
+        guard.failed()
+    assert waits == [60.0, 180.0, 300.0] and not guard.down
+    for _ in range(10):
+        guard.failed()
+    assert guard.down
+
+
+def price_frame(*days):
+    idx = pd.DatetimeIndex(pd.to_datetime(list(days))).tz_localize("Europe/Paris")
+    return pd.DataFrame({c: 10.0 for c in ("Open", "High", "Low", "Close", "Adj Close")}
+                        | {"Volume": 1, "Dividends": 0.0, "Stock Splits": 0.0}, index=idx)
+
+
+TICKERS = [f"T{i:02d}" for i in range(60)]
+TUE, THU = date(2026, 12, 22), date(2026, 12, 24)
+
+
+def run_prices(pipe, fetch, today, sleeps=None):
+    return yahoo_prices.run_prices(
+        TICKERS, pipeline=pipe, fetch=fetch, today=today, clock=lambda: 0.0,
+        sleep=(sleeps if sleeps is not None else []).append)
+
+
+def failures(pipe):
+    return {t: (s.consecutive_failures, s.active) for t, s in yahoo_prices.read_states(pipe).items()}
+
+
+def test_prices_outage_keeps_the_stored_prices_and_never_deactivates(tmp_path):
+    pipe = duckdb_pipeline(yahoo_prices, tmp_path)
+    run_prices(pipe, lambda *a: price_frame("2026-12-22"), TUE)
+    for _ in range(6):                                  # five counted failures would deactivate
+        report = run_prices(pipe, down, THU)
+        assert report.requests_sent == 40               # stopped early, not 60 useless requests
+    assert set(failures(pipe).values()) == {(0, True)}
+    with pytest.raises(SourceUnavailable):
+        run_prices(pipe, down, date(2026, 12, 30))      # stored prices are 8 days old
+
+
+def test_prices_short_outage_loads_everything_after_the_pause(tmp_path):
+    pipe = duckdb_pipeline(yahoo_prices, tmp_path)
+    calls, sleeps = [], []
+
+    def fetch(ticker, start, end):
+        calls.append(ticker)
+        return down() if len(calls) <= 10 else price_frame("2026-12-22")
+
+    report = run_prices(pipe, fetch, TUE, sleeps)
+    assert 60.0 in sleeps and 180.0 not in sleeps
+    assert report.failed == [] and len(failures(pipe)) == 60
+
+
+def test_one_dead_ticker_is_asked_twice_and_counted_once(tmp_path):
+    pipe = duckdb_pipeline(yahoo_prices, tmp_path)
+    calls = []
+
+    def fetch(ticker, start, end):
+        calls.append(ticker)
+        return pd.DataFrame() if ticker == "T05" else price_frame("2026-12-22")
+
+    report = run_prices(pipe, fetch, TUE)
+    assert calls.count("T05") == 2 and report.failed == ["T05"]
+    assert failures(pipe)["T05"] == (1, True)
+
+
+def test_fundamentals_outage(tmp_path):
+    pipe = duckdb_pipeline(yahoo_fundamentals, tmp_path)
+
+    def run(fetch, today):
+        return yahoo_fundamentals.run_fundamentals(
+            TICKERS, pipeline=pipe, fetch=fetch, today=today, clock=lambda: 0.0, sleep=lambda s: None)
+
+    assert run(lambda t: {"marketCap": 1.0}, date(2026, 12, 15)).rows_loaded == 60
+    empty = lambda t: {}                                # what yfinance returns on an HTTP 5xx  # noqa: E731
+    assert run(empty, date(2026, 12, 22)).requests_sent == 40
+    with pytest.raises(SourceUnavailable):
+        run(empty, date(2026, 12, 30))
+    assert yahoo_fundamentals.read_snapshot_counts(pipe) == {date(2026, 12, 15): 60}
+
+
+# ── Yahoo: US prices, whose table is replaced at each run ─────────────────────
+
+def us_frame(priced):
+    return pd.DataFrame({"Ticker": [f"T{i}" for i in range(10)],
+                         "Close": [1.0] * priced + [None] * (10 - priced)})
+
+
+def test_us_prices_retried_until_complete_and_never_returned_empty():
+    answers = [ConnectionError(), us_frame(3), us_frame(9)]
+    sleeps = []
+
+    def download(*args):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    tickers = [f"T{i}" for i in range(10)]
+    df = yahoo_prices.download_complete_prices(tickers, None, None, download=download, sleep=sleeps.append)
+    assert df["Close"].notna().sum() == 9 and sleeps == [60.0, 180.0]
+    for bad in (us_frame(7), pd.DataFrame()):
+        with pytest.raises(SourceUnavailable, match="stored table kept"):
+            yahoo_prices.download_complete_prices(tickers, None, None, download=lambda *a: bad,
+                                                  sleep=sleeps.append)
+
+
+def test_every_source_down_fits_in_the_job_limit():
+    import yaml
+    from test_refresh_workflow import WORKFLOW
+
+    limit = yaml.safe_load(WORKFLOW.read_text())["jobs"]["refresh"]["timeout-minutes"]
+    ecb = 2 * (sum(RETRY_WAITS) + 4 * 60)               # FX and €STR, 60 s without answer each time
+    yahoo = 2 * (sum(GUARD_WAITS) + 40 * 10)            # prices and fundamentals, 10 s per ticker
+    us = sum(yahoo_prices.US_WAITS)
+    rest_of_the_run = 25 * 60                           # dbt builds and tests, 2026-12-29
+    assert (ecb + yahoo + us + rest_of_the_run) / 60 < limit

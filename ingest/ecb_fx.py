@@ -77,7 +77,7 @@ def start_date(last_date: date | None, lookback: int = LOOKBACK_DAYS) -> date:
     return max(HISTORY_START, last_date - timedelta(days=lookback))
 
 
-def http_fetch(currency: str, start: date, timeout: float = 30.0) -> str:
+def http_fetch(currency: str, start: date, timeout: float = 60.0) -> str:
     """Real fetcher. A 404 means "no observation in the window", not an error."""
     resp = get_with_retry(build_url(currency, start), source="ECB FX", timeout=timeout,
                           headers={"Accept": "text/csv"})

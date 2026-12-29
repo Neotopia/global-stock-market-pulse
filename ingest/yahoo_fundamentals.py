@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
 from ingest.batching import RateLimiter, batches
+from ingest.resilience import OutageGuard, SourceUnavailable, accept_stored_data
 
 logger = logging.getLogger(__name__)
 
@@ -63,11 +64,13 @@ class FundamentalsReport:
     skipped: list[str] = field(default_factory=list)   # already snapshotted today
     no_data: list[str] = field(default_factory=list)   # answered, but no usable field
     failed: list[str] = field(default_factory=list)    # request raised
+    to_retry: list[str] = field(default_factory=list)  # no answer at the first pass
 
 
 # ── Pure logic ────────────────────────────────────────────────────────────────
 
 SNAPSHOT_DUE_DAYS = 6        # weekly, with one day of margin for runs that start early or late
+MAX_AGE_DAYS = 14            # outage tolerated up to this age of the last complete snapshot
 COMPLETE_SHARE = 0.8         # a snapshot below this share of the largest one is partial
 
 
@@ -141,8 +144,13 @@ def info_to_row(ticker: str, info: dict | None, snapshot_date: date,
 
 def collect_batch(tickers: Sequence[str], already: set[str], snapshot_date: date,
                   fetch: InfoFetcher, limiter: RateLimiter, report: FundamentalsReport,
-                  source_version: str, now: Callable[[], datetime]) -> list[dict]:
-    """Fetch one batch; tickers in `already` (snapshotted that date) send no request."""
+                  source_version: str, now: Callable[[], datetime],
+                  guard: OutageGuard | None = None) -> list[dict]:
+    """Fetch one batch; tickers in `already` (snapshotted that date) send no request.
+
+    With a `guard` (first pass), a ticker without data goes to `report.to_retry`; the
+    batch stops when the guard finds the source down. An empty answer counts as a
+    failure there: yfinance returns one, without an error, on an HTTP 5xx."""
     rows: list[dict] = []
     for ticker in tickers:
         if ticker in already:
@@ -150,16 +158,23 @@ def collect_batch(tickers: Sequence[str], already: set[str], snapshot_date: date
             continue
         limiter.acquire()
         report.requests_sent += 1
+        error, row = False, None
         try:
-            info = fetch(ticker)
+            row = info_to_row(ticker, fetch(ticker), snapshot_date, now(), source_version)
         except Exception as exc:  # noqa: BLE001 - one bad ticker must not stop the run
             logger.warning("%s: info failed (%s)", ticker, type(exc).__name__)
-            report.failed.append(ticker)
-            continue
-        row = info_to_row(ticker, info, snapshot_date, now(), source_version)
+            error = True
         if row is None:
-            report.no_data.append(ticker)
+            if guard is None:
+                (report.failed if error else report.no_data).append(ticker)
+                continue
+            report.to_retry.append(ticker)
+            guard.failed()
+            if guard.down:
+                break
             continue
+        if guard is not None:
+            guard.answered()
         rows.append(row)
     report.rows_loaded += len(rows)
     return rows
@@ -275,18 +290,31 @@ def run_fundamentals(
     already = read_snapshotted(pipeline, today)
     version = yfinance_version()
     report = FundamentalsReport()
+    guard = OutageGuard("Yahoo fundamentals", sleep=sleep)
 
-    for index, batch in enumerate(batches(universe, settings.batch_size)):
-        if index > 0 and settings.batch_pause > 0:
-            sleep(settings.batch_pause)
-        rows = collect_batch(batch, already, today, fetch, limiter, report, version, now)
-        if rows:
-            load_rows(pipeline, rows)
+    def load(tickers: Sequence[str], guard: OutageGuard | None) -> None:
+        for index, batch in enumerate(batches(tickers, settings.batch_size)):
+            if index > 0 and settings.batch_pause > 0:
+                sleep(settings.batch_pause)
+            rows = collect_batch(batch, already, today, fetch, limiter, report, version, now, guard)
+            if rows:
+                load_rows(pipeline, rows)
+            if guard is not None and guard.down:
+                return
+
+    load(universe, guard)
+    if not guard.down:
+        load(list(report.to_retry), None)   # second and last chance
 
     logger.info(
         "fundamentals %s: %d tickers, %d requests, %d rows, %d skipped, %d no data, %d failed",
         today, len(universe), report.requests_sent, report.rows_loaded, len(report.skipped),
         len(report.no_data), len(report.failed),
     )
+    if guard.down:
+        last = last_complete_snapshot(read_snapshot_counts(pipeline))
+        accept_stored_data("Yahoo fundamentals", last, today, MAX_AGE_DAYS,
+                           SourceUnavailable("Yahoo fundamentals unavailable"))
+        return report
     check_snapshot(report)
     return report
