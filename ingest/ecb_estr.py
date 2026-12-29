@@ -17,12 +17,15 @@ import logging
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from ingest.resilience import SourceUnavailable, accept_stored_data, get_with_retry
+
 logger = logging.getLogger(__name__)
 
 SERIES_KEY = "EST.B.EU000A2X2A25.WT"
 API_URL = "https://data-api.ecb.europa.eu/service/data/EST/B.EU000A2X2A25.WT"
 FIRST_PUBLICATION = date(2019, 10, 1)
 LOOKBACK_DAYS = 7          # re-read the last week: the ECB may revise a recent value
+MAX_AGE_DAYS = 7           # outage tolerated up to this age of the stored data (one missed run)
 TABLE = "estr_daily_raw"
 DATASET = "pea_raw"
 PIPELINE = "ecb_estr"
@@ -62,9 +65,8 @@ def start_date(last_date: date | None, lookback: int = LOOKBACK_DAYS) -> date:
 
 def http_fetch(start: date, timeout: float = 30.0) -> str:
     """Real fetcher. A 404 means "no observation in the window", not an error."""
-    import requests
-
-    resp = requests.get(build_url(start), timeout=timeout, headers={"Accept": "text/csv"})
+    resp = get_with_retry(build_url(start), source="ECB €STR", timeout=timeout,
+                          headers={"Accept": "text/csv"})
     if resp.status_code == 404:
         return ""
     resp.raise_for_status()
@@ -97,13 +99,20 @@ def read_last_date(pipeline) -> date | None:
     return value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
 
 
-def run_estr(pipeline=None, fetch: Fetcher = http_fetch, full: bool = False) -> int:
-    """Download and merge; returns the number of rows sent to the destination."""
+def run_estr(pipeline=None, fetch: Fetcher = http_fetch, full: bool = False,
+             today: date | None = None) -> int:
+    """Download and merge; returns the number of rows sent to the destination.
+    ECB down: 0 rows and a warning while the stored rates are recent, else an error."""
     import dlt
 
     pipeline = pipeline if pipeline is not None else make_pipeline()
-    start = start_date(None if full else read_last_date(pipeline))
-    rows = parse_csv(fetch(start))
+    last = None if full else read_last_date(pipeline)
+    start = start_date(last)
+    try:
+        rows = parse_csv(fetch(start))
+    except SourceUnavailable as exc:
+        accept_stored_data("ECB €STR", last, today or date.today(), MAX_AGE_DAYS, exc)
+        return 0
     if rows:
         pipeline.run(dlt.resource(rows, name=TABLE, primary_key="date",
                                   write_disposition="merge", columns=COLUMNS))

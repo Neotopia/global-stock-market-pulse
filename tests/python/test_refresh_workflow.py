@@ -43,3 +43,8 @@ def test_prices_view_is_recreated_right_after_the_first_build():
     first = runs[_index(runs, "dbt run --exclude")].splitlines()
     assert first[-1].strip() == "dbt run --select prices_daily_eur"
     assert runs[_index(runs, "dbt test")].strip() == "dbt test --exclude $PEA_AFTER_LOADS"
+
+
+def test_two_runs_never_overlap_and_the_running_one_is_kept():
+    concurrency = yaml.safe_load(WORKFLOW.read_text())["concurrency"]
+    assert concurrency == {"group": "refresh-data", "cancel-in-progress": False}

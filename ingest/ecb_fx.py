@@ -19,6 +19,8 @@ import logging
 from collections.abc import Callable
 from datetime import date, timedelta
 
+from ingest.resilience import SourceUnavailable, accept_stored_data, get_with_retry
+
 logger = logging.getLogger(__name__)
 
 # Non-EUR currencies the universe is quoted in (seeds/currency_quote_units.csv)
@@ -28,6 +30,7 @@ CURRENCIES = ["USD", "GBP", "CHF", "SEK", "DKK", "NOK", "PLN", "CZK", "HUF",
 API_URL = "https://data-api.ecb.europa.eu/service/data/EXR"
 HISTORY_START = date(2021, 12, 1)   # five years of history on the first run
 LOOKBACK_DAYS = 7                   # re-read the last week: the ECB may correct a rate
+MAX_AGE_DAYS = 7                    # outage tolerated up to this age of the stored data (one missed run)
 TABLE = "ecb_fx_daily_raw"
 DATASET = "pea_raw"
 PIPELINE = "ecb_fx"
@@ -76,10 +79,8 @@ def start_date(last_date: date | None, lookback: int = LOOKBACK_DAYS) -> date:
 
 def http_fetch(currency: str, start: date, timeout: float = 30.0) -> str:
     """Real fetcher. A 404 means "no observation in the window", not an error."""
-    import requests
-
-    resp = requests.get(build_url(currency, start), timeout=timeout,
-                        headers={"Accept": "text/csv"})
+    resp = get_with_retry(build_url(currency, start), source="ECB FX", timeout=timeout,
+                          headers={"Accept": "text/csv"})
     if resp.status_code == 404:
         return ""
     resp.raise_for_status()
@@ -112,22 +113,35 @@ def read_last_dates(pipeline) -> dict[str, date]:
 
 
 def run_fx(pipeline=None, fetch: Fetcher = http_fetch, full: bool = False,
-           currencies: list[str] | None = None) -> int:
-    """Download each currency and merge; returns the number of rows sent."""
+           currencies: list[str] | None = None, today: date | None = None) -> int:
+    """Download each currency and merge; returns the number of rows sent.
+    ECB down: stop asking, load the currencies already read, then warn while the
+    stored rates of the others are recent, else raise."""
     import dlt
 
     pipeline = pipeline if pipeline is not None else make_pipeline()
     last = {} if full else read_last_dates(pipeline)
     rows: list[dict] = []
-    for cur in currencies or CURRENCIES:
+    wanted = currencies or CURRENCIES
+    outage, missed = None, []
+    for i, cur in enumerate(wanted):
         start = start_date(last.get(cur))
-        got = parse_csv(fetch(cur, start), cur)
+        try:
+            got = parse_csv(fetch(cur, start), cur)
+        except SourceUnavailable as exc:
+            outage, missed = exc, wanted[i:]
+            break
         logger.info("ECB EUR%s: %d rows from %s (last %s)", cur, len(got), start,
                     got[-1]["date"] if got else "none")
         rows.extend(got)
     if rows:
         pipeline.run(dlt.resource(rows, name=TABLE, primary_key=["date", "currency"],
                                   write_disposition="merge", columns=COLUMNS))
+    if outage:
+        stored = [last.get(cur) for cur in missed]
+        oldest = None if None in stored else min(stored)
+        accept_stored_data(f"ECB FX ({', '.join(missed)})", oldest, today or date.today(),
+                           MAX_AGE_DAYS, outage)
     return len(rows)
 
 

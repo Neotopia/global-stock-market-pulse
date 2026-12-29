@@ -16,7 +16,9 @@ from ingest.yahoo_fundamentals import (
     detect_dividend_yield_unit,
     fundamentals_due,
     info_to_row,
+    last_complete_snapshot,
     normalise_dividend_yield,
+    read_snapshot_counts,
 )
 
 MON = date(2026, 11, 30)
@@ -26,22 +28,23 @@ INFO = {"marketCap": 1e9, "trailingPE": 12.5, "forwardPE": 11.0, "dividendYield"
         "sector": "Industrials", "country": "France", "currency": "EUR", "quoteType": "EQUITY"}
 
 
-# ── Monday gating ─────────────────────────────────────────────────────────────
+# ── When a snapshot is due ────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("now, forced, expected", [
-    (datetime(2026, 11, 30, 22, 30, tzinfo=timezone.utc), False, True),   # Monday
-    (datetime(2026, 12, 2, 22, 30, tzinfo=timezone.utc), False, False),   # Wednesday
-    (datetime(2026, 12, 2, 22, 30, tzinfo=timezone.utc), True, True),     # forced
+@pytest.mark.parametrize("last, today, expected", [
+    (None, date(2026, 12, 1), True),                 # first run
+    (date(2026, 12, 1), date(2026, 12, 3), False),   # second run of the week
+    (date(2026, 12, 1), date(2026, 12, 7), True),    # last one late (Tuesday), this one on time
+    (date(2026, 12, 5), date(2026, 12, 29), True),   # Monday run started on Tuesday (2026-12-29)
 ])
-def test_fundamentals_due(now, forced, expected):
-    assert fundamentals_due(now, forced) is expected
+def test_fundamentals_due_by_age(last, today, expected):
+    assert fundamentals_due(last, today) is expected
 
 
-def test_fundamentals_due_uses_utc_day():
-    from datetime import timedelta
-    # Tuesday 00:30 in UTC+2 is still Monday 22:30 UTC.
-    tz = timezone(timedelta(hours=2))
-    assert fundamentals_due(datetime(2026, 12, 1, 0, 30, tzinfo=tz)) is True
+def test_partial_snapshot_does_not_count():
+    full, partial = date(2026, 12, 1), date(2026, 12, 8)
+    assert last_complete_snapshot({full: 600, partial: 150}) == full
+    assert last_complete_snapshot({full: 600, partial: 590}) == partial
+    assert last_complete_snapshot({}) is None
 
 
 # ── Dividend yield normalisation ──────────────────────────────────────────────
@@ -139,6 +142,7 @@ def test_run_appends_and_skips_same_day(tmp_path):
 
     kw = dict(pipeline=pipe, fetch=fetch, settings=settings, sleep=sleeps.append,
               clock=lambda: 0.0, now=lambda: TS)
+    assert read_snapshot_counts(pipe) == {}
     r1 = run_fundamentals(["A", "B", "C"], today=MON, **kw)
     assert r1.rows_loaded == 3 and 7 in sleeps            # pause between the 2 batches
     r2 = run_fundamentals(["A", "B", "C", "D"], today=MON, **kw)
@@ -151,6 +155,7 @@ def test_run_appends_and_skips_same_day(tmp_path):
             f"SELECT ticker, snapshot_date FROM {pipe.dataset_name}.fundamentals_snapshot_raw "
             "ORDER BY snapshot_date, ticker")
     assert len(rows) == 5          # appended, history kept
+    assert read_snapshot_counts(pipe) == {MON: 4, date(2026, 12, 7): 1}
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -160,24 +165,18 @@ def test_cli_fundamentals_flags(monkeypatch):
     monkeypatch.setattr(load_data, "run_fundamentals", lambda **kw: ran.append(kw))
     monkeypatch.setattr(load_data, "main", lambda: pytest.fail("main must not run"))
 
-    monkeypatch.setattr(load_data, "_utc_now", lambda: datetime(2026, 12, 2, tzinfo=timezone.utc))
+    monkeypatch.setattr(load_data, "make_fundamentals_pipeline", lambda: None)
+    monkeypatch.setattr(load_data, "read_snapshot_counts", lambda pipe: {date(2026, 12, 1): 600})
+
+    monkeypatch.setattr(load_data, "_utc_now", lambda: datetime(2026, 12, 3, 3, tzinfo=timezone.utc))
     assert load_data.cli(["--fundamentals-if-due"]) == 0
-    assert ran == []                                       # Wednesday: skipped
+    assert ran == []                                       # two days old: skipped
     assert load_data.cli(["--fundamentals"]) == 0
     assert len(ran) == 1                                   # explicit: always runs
 
-    monkeypatch.setattr(load_data, "_utc_now", lambda: datetime(2026, 11, 30, tzinfo=timezone.utc))
+    monkeypatch.setattr(load_data, "_utc_now", lambda: datetime(2026, 12, 8, 4, tzinfo=timezone.utc))
     assert load_data.cli(["--fundamentals-if-due", "--batch-size", "10"]) == 0
     assert len(ran) == 2 and ran[1]["settings"].batch_size == 10
-
-
-def test_run_reference_time_uses_job_start():
-    from ingest.yahoo_fundamentals import run_reference_time
-
-    late = datetime(2026, 12, 1, 0, 5, tzinfo=timezone.utc)          # Tuesday 00:05
-    start = int(datetime(2026, 11, 30, 23, 55, tzinfo=timezone.utc).timestamp())
-    assert run_reference_time({"JOB_STARTED_AT": str(start)}, late).isoweekday() == 1
-    assert run_reference_time({}, late) == late
 
 
 def test_info_to_row_maps_industry():

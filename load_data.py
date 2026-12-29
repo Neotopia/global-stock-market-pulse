@@ -26,7 +26,7 @@ An additional, separate step loads long-term prices incrementally with dlt
 Weekly fundamentals snapshot (pea_raw.fundamentals_snapshot_raw, appended):
 
   python3 load_data.py --fundamentals            # always runs
-  python3 load_data.py --fundamentals-if-due     # runs only on Monday (UTC)
+  python3 load_data.py --fundamentals-if-due     # only if the last one is 6+ days old
 
 Run with: python3 load_data.py
 """
@@ -35,7 +35,6 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
-import os
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -45,8 +44,9 @@ from dotenv import load_dotenv
 from ingest.db import load_to_postgres, make_engine
 from ingest.finviz import get_analyst_buys, get_finviz_volatile, load_news_to_postgres
 from ingest.spdr import SEEDS_MAX_AGE, SEEDS_PATH, get_static_tickers, refresh_seeds_csv
-from ingest.yahoo_fundamentals import (FundamentalsSettings, fundamentals_due, run_fundamentals,
-                                       run_reference_time)
+from ingest.yahoo_fundamentals import (FundamentalsSettings, fundamentals_due, last_complete_snapshot,
+                                       read_snapshot_counts, run_fundamentals)
+from ingest.yahoo_fundamentals import make_pipeline as make_fundamentals_pipeline
 from ingest.yahoo_prices import (
     INDICES,
     PricesSettings,
@@ -176,15 +176,17 @@ def cli(argv: list[str] | None = None) -> int:
     mode.add_argument("--fundamentals", action="store_true",
                       help="snapshot Yahoo fundamentals for dim_asset stocks and ETFs")
     mode.add_argument("--fundamentals-if-due", action="store_true",
-                      help="same, but only on Monday (UTC): the first scheduled run of the week")
+                      help="same, but only when the last complete snapshot is 6+ days old")
     parser.add_argument("--dry-run", action="store_true",
                         help="with --dlt-prices: log the universe counts, load nothing")
     parser.add_argument("--batch-size", type=int, default=50)
     args = parser.parse_args(argv)
     if args.fundamentals or args.fundamentals_if_due:
-        if args.fundamentals_if_due and not fundamentals_due(run_reference_time(os.environ, _utc_now())):
-            logger.info("fundamentals: not Monday (UTC), snapshot skipped")
-            return 0
+        if args.fundamentals_if_due:
+            last = last_complete_snapshot(read_snapshot_counts(make_fundamentals_pipeline()))
+            if not fundamentals_due(last, _utc_now().date()):
+                logger.info("fundamentals: last snapshot %s is recent, nothing to load", last)
+                return 0
         run_fundamentals(settings=FundamentalsSettings(batch_size=args.batch_size))
     elif args.dlt_prices or args.full_refresh:
         run_dlt_prices(args.full_refresh, args.batch_size, args.dry_run)

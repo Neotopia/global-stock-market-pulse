@@ -3,6 +3,7 @@
 Table `pea_raw.fundamentals_snapshot_raw` (spec S7): one row per ticker and
 snapshot_date, appended and never overwritten. A ticker already snapshotted on
 the run date is skipped, so a rerun the same day sends no request for it.
+A snapshot is due by age, not by weekday: GitHub can start a run many hours late.
 
 Raw values stay in the private Neon database (decision G1). Unit cleaning
 (dividend yield percent vs fraction) happens in dbt (`stg_fundamentals`); the
@@ -13,7 +14,7 @@ from __future__ import annotations
 import logging
 import statistics
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
@@ -66,17 +67,20 @@ class FundamentalsReport:
 
 # ── Pure logic ────────────────────────────────────────────────────────────────
 
-def fundamentals_due(now_utc: datetime, forced: bool = False) -> bool:
-    """The snapshot runs on the first scheduled run of the week (Monday, UTC)
-    or when forced (manual workflow_dispatch input)."""
-    return forced or now_utc.astimezone(timezone.utc).isoweekday() == 1
+SNAPSHOT_DUE_DAYS = 6        # weekly, with one day of margin for runs that start early or late
+COMPLETE_SHARE = 0.8         # a snapshot below this share of the largest one is partial
 
 
-def run_reference_time(env: Mapping[str, str], now_utc: datetime) -> datetime:
-    """When the job started (JOB_STARTED_AT, epoch seconds, set by the workflow),
-    else now: a cron run that starts late on Monday must not count as Tuesday."""
-    started = env.get("JOB_STARTED_AT", "")
-    return datetime.fromtimestamp(int(started), timezone.utc) if started.isdigit() else now_utc
+def last_complete_snapshot(counts: dict[date, int]) -> date | None:
+    """Latest snapshot date holding enough tickers; a run cut half-way does not count."""
+    if not counts:
+        return None
+    floor = COMPLETE_SHARE * max(counts.values())
+    return max(day for day, n in counts.items() if n >= floor)
+
+
+def fundamentals_due(last_snapshot: date | None, today: date) -> bool:
+    return last_snapshot is None or (today - last_snapshot).days >= SNAPSHOT_DUE_DAYS
 
 
 # Dividend yield: depending on the yfinance/Yahoo version, `dividendYield` comes
@@ -232,6 +236,19 @@ def read_snapshotted(pipeline, snapshot_date: date) -> set[str]:
     except Exception:  # noqa: BLE001 - table not created yet
         return set()
     return {r[0] for r in rows or []}
+
+
+def read_snapshot_counts(pipeline) -> dict[date, int]:
+    """Tickers per snapshot date ({} before the first run)."""
+    try:
+        with pipeline.sql_client() as client:
+            table = client.make_qualified_table_name(SNAPSHOT_TABLE)
+            rows = client.execute_sql(
+                f"SELECT snapshot_date, count(DISTINCT ticker) FROM {table} GROUP BY snapshot_date"
+            )
+    except Exception:  # noqa: BLE001 - table not created yet
+        return {}
+    return {d if isinstance(d, date) else date.fromisoformat(str(d)[:10]): n for d, n in rows or []}
 
 
 def load_rows(pipeline, rows: list[dict]) -> None:

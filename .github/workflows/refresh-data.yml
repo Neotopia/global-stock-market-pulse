@@ -9,15 +9,20 @@ on:
   workflow_dispatch:
     inputs:
       fundamentals:
-        description: "Also snapshot Yahoo fundamentals (otherwise Monday runs only)"
+        description: "Also snapshot Yahoo fundamentals (otherwise once a week)"
         type: boolean
         default: false
+
+# GitHub can start a scheduled run many hours late: never two runs at once on Neon.
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
 
 jobs:
   refresh:
     name: Load data + dbt run + dbt test
     runs-on: ubuntu-latest
-    timeout-minutes: 60   # +15 for the Monday fundamentals snapshot (~11 min)
+    timeout-minutes: 90   # ~41 min, +11 for the weekly fundamentals, + retries on a slow source
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       # PEA models that read the long-term prices, €STR and FX loads. They are built and
@@ -108,9 +113,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: python -m ingest.ecb_fx
 
-      - name: Snapshot fundamentals (Monday UTC, or manual input)
-        # Weekly: the first scheduled run of the week (Monday) only. Runs even if
-        # the dlt price step failed, so a price issue does not skip the snapshot.
+      - name: Snapshot fundamentals (when 6+ days old, or manual input)
+        # By age, not by weekday: the Monday run often starts on Tuesday UTC. Runs even
+        # if the dlt price step failed, so a price issue does not skip the snapshot.
         id: fundamentals
         if: ${{ !cancelled() }}
         run: python load_data.py ${{ inputs.fundamentals && '--fundamentals' || '--fundamentals-if-due' }}
