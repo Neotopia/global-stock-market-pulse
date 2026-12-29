@@ -83,26 +83,17 @@ def test_estr_outage(tmp_path):
         ecb_estr.run_estr(pipe, down, full=True, today=date(2026, 12, 29))
 
 
-def test_fx_outage_keeps_the_currencies_already_read(tmp_path):
+def test_fx_outage(tmp_path):
     pipe = duckdb_pipeline(ecb_fx, tmp_path)
-
-    def csv(cur, day):
-        return f"KEY,TIME_PERIOD,OBS_VALUE\n{ecb_fx.series_key(cur)},{day},1.1\n"
-
-    three = ["USD", "GBP", "CHF"]
-    ecb_fx.run_fx(pipe, lambda cur, start: csv(cur, "2026-12-24"), currencies=three)
-    asked = []
-
-    def down_after_usd(cur, start):
-        asked.append(cur)
-        return csv(cur, "2026-12-28") if cur == "USD" else down()
-
-    assert ecb_fx.run_fx(pipe, down_after_usd, currencies=three, today=date(2026, 12, 29)) == 1
-    assert asked == ["USD", "GBP"]                                       # CHF not asked: ECB is down
-    assert ecb_fx.read_last_dates(pipe) == {
-        "USD": date(2026, 12, 28), "GBP": date(2026, 12, 24), "CHF": date(2026, 12, 24)}
+    two = ["USD", "GBP"]
+    csv = "KEY,TIME_PERIOD,OBS_VALUE\n" + "".join(
+        f"{ecb_fx.series_key(c)},2026-12-24,1.1\n" for c in two)
+    ecb_fx.run_fx(pipe, lambda currencies, start: csv, currencies=two)
+    assert ecb_fx.run_fx(pipe, down, currencies=two, today=date(2026, 12, 29)) == 0
     with pytest.raises(SourceUnavailable):
-        ecb_fx.run_fx(pipe, down_after_usd, currencies=three, today=date(2027, 1, 5))
+        ecb_fx.run_fx(pipe, down, currencies=two, today=date(2027, 1, 5))
+    with pytest.raises(SourceUnavailable):               # CHF has nothing stored
+        ecb_fx.run_fx(pipe, down, currencies=["USD", "CHF"], today=date(2026, 12, 29))
 
 
 # ── Yahoo: ticker by ticker ───────────────────────────────────────────────────

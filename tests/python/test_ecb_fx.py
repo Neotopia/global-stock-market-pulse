@@ -35,8 +35,8 @@ def test_start_date_history_then_incremental_with_lookback():
 
 
 def test_url_targets_the_daily_reference_rate():
-    url = build_url("CHF", date(2026, 11, 1))
-    assert url.startswith("https://data-api.ecb.europa.eu/service/data/EXR/D.CHF.EUR.SP00.A?")
+    url = build_url(["CHF", "USD"], date(2026, 11, 1))
+    assert url.startswith("https://data-api.ecb.europa.eu/service/data/EXR/D.CHF+USD.EUR.SP00.A?")
     assert "format=csvdata" in url and "startPeriod=2026-11-01" in url
 
 
@@ -56,19 +56,23 @@ def test_run_fx_merges_on_date_and_currency(tmp_path):
     calls = []
 
     def fake(data):
-        def fetch(cur, start):
-            calls.append((cur, start))
-            return body(cur, *data.get(cur, []))
+        def fetch(currencies, start):
+            calls.append((currencies, start))
+            return HEADER + "".join(body(c, *obs)[len(HEADER):] for c, obs in data.items())
         return fetch
 
     first = {"USD": [("2026-11-02", "1.16")], "GBP": [("2026-11-02", "0.88")]}
     assert run_fx(pipe, fake(first), currencies=["USD", "GBP"]) == 2
-    # second run: incremental per currency, a corrected value and a new day
+    # second run: one request from the oldest last date, a corrected value and a new day
     second = {"USD": [("2026-11-02", "1.17"), ("2026-11-03", "1.15")]}
     assert run_fx(pipe, fake(second), currencies=["USD", "GBP"]) == 2
-    assert calls[2:] == [("USD", date(2026, 10, 26)), ("GBP", date(2026, 10, 26))]
+    assert calls == [(["USD", "GBP"], HISTORY_START), (["USD", "GBP"], date(2026, 10, 26))]
     with pipe.sql_client() as c:
         rows = c.execute_sql(
             "SELECT currency, date, rate FROM pea_raw.ecb_fx_daily_raw ORDER BY currency, date")
     assert [(r[0], str(r[1])[:10], r[2]) for r in rows] == [
         ("GBP", "2026-11-02", 0.88), ("USD", "2026-11-02", 1.17), ("USD", "2026-11-03", 1.15)]
+    run_fx(pipe, fake({}), currencies=["USD", "GBP"])
+    assert calls[-1][1] == date(2026, 10, 26)          # GBP is late: the window starts from it
+    run_fx(pipe, fake({}), currencies=["USD", "CHF"])
+    assert calls[-1][1] == HISTORY_START               # new currency: full history
